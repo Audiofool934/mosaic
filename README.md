@@ -124,6 +124,18 @@ Ask your agent to use **mosAIc**, describe the image you want to make, and speci
 The skill guides scene authoring, preview, rendering, and visual inspection without requiring a specific model or paid service.
 Its wrapper is `node <skill-directory>/scripts/mosaic.mjs` and supports the same commands as the checkout.
 
+## Put it behind Claude Code
+
+`plugins/mosaic-stone/` is a theme for the Claude Code desktop app: marble, one gilt course, and sea glass in two corners of the window, cut by this engine.
+Install it at the prompt of a Claude Code terminal session:
+
+```text
+/plugin install mosaic-stone --marketplace Audiofool934/mosaic
+```
+
+In the desktop app, click + next to the prompt box, then Plugins, Add marketplace with `Audiofool934/mosaic`, then Add plugin.
+Its [README](plugins/mosaic-stone/README.md) says how the scene is built and what it needs.
+
 ## Put it on a website
 
 The `Pages` workflow tests and builds every push to `main` and publishes `dist/site/` to [mosaic.audiofool.ai](https://mosaic.audiofool.ai) with GitHub Pages.

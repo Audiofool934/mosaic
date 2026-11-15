@@ -1,0 +1,12 @@
+{
+  "name": "mosaic",
+  "owner": { "name": "Audiofool934" },
+  "description": "Claude Code plugins made with the mosAIc engine.",
+  "plugins": [
+    {
+      "name": "mosaic-stone",
+      "source": "./plugins/mosaic-stone",
+      "description": "A mosAIc stone backdrop behind the chat in the Claude Code desktop app."
+    }
+  ]
+}

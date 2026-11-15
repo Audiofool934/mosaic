@@ -1,39 +1,44 @@
-// Builds hooks/scene.generated.ts from the two mosAIc pictures in this folder.
+// Builds hooks/scenes/<scene>.generated.ts from the mosAIc pictures in art/<scene>/.
 //
-// The mosAIc engine lays the courses and cuts the stones in headless Chromium.
-// This script keeps the engine's stone geometry and colour picks, thins the outer sea glass
-// into open water, and writes one SVG: mortar, shadow, bevel light, stones, and one raking light.
+// The engine lays the courses and cuts the stones in headless Chromium. This script keeps the
+// engine's stone geometry and colour picks, keeps the share of stones each picture asks for, and
+// writes one SVG: mortar, shadow, bevel light, stones, and one moving light that lands on the
+// regions a picture names.
 //
-//   node plugins/mosaic-stone/art/build.mjs [--svg <file>]
+//   node plugins/mosaic-stone/art/build.mjs <scene> [--svg <file>]
+//
+// art/<scene>/scene.mjs exports:
+//   pictures  [{ file, key, anchor }], anchor one of top-left, top-right, bottom-left, bottom-right
+//   defs, ground  SVG markup for what lies under the stones, in window space
+//   mortar  { default }, relief { shadow, shadowOpacity, highlight }
+//   light  { color, peak, slope, seconds, delay, moving }: the moving light, `moving` its share of the cycle
+//   style  extra CSS, such as media rules on a picture's class `p-<key>`
+// Each picture exports, beside config, regions() and draw():
+//   keep(region, x, y)  the share of stones kept there, 0 to 1 (absent: all)
+//   sheen  { region: grey }, how strongly the moving light lands there (absent: not at all)
+//   mortar  { region: colour }, its grout (absent: the scene's default)
 //
 // It uses this repository's own engine and Chromium launcher (MOSAIC_BROWSER as for the other tools).
-// Do not edit hooks/scene.generated.ts by hand: change a picture or this script and run it again.
+// Do not edit the generated files by hand: change a picture or this script and run it again.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { launch } from "../../../tools/browser.mjs";
 
 const ART = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(ART, "..", "hooks", "scene.generated.ts");
 const ENGINE = path.resolve(ART, "..", "..", "..", "engine");
 const LIMIT = 131072; // the Svg element's limit, in characters
-
-const GROUND = "#12303f";
-const MORTAR = "#34413f";
-
-// Each corner: its picture, where it sits in the window, and where its glass thins out.
-const CORNERS = [
-  { key: "t", picture: "corner-tl.js", anchor: "top-left", corner: [0, 0], thin: [190, 284] },
-  { key: "b", picture: "corner-br.js", anchor: "bottom-right", corner: [560, 560], thin: [372, 505] },
-];
-
-// How strongly the raking light lands on each material, as a mask grey.
-const SHEEN = { gold: "#fff", marble: "#9c9c9c", glass: "#4a4a4a" };
 const MATERIAL_NAMES = ["glass", "gold", "silver", "marble", "basalt", "emit", "limestone", "terracotta"];
 
-async function tessellateAll() {
+const name = process.argv[2];
+if (!name || name.startsWith("-")) throw new Error("Name a scene: node plugins/mosaic-stone/art/build.mjs <scene> [--svg <file>]");
+const SCENE_DIR = path.join(ART, name);
+const scene = await import(pathToFileURL(path.join(SCENE_DIR, "scene.mjs")).href);
+const OUT = path.join(ART, "..", "hooks", "scenes", `${name}.generated.ts`);
+
+async function tessellateAll(files) {
   const browser = await launch();
   try {
     const page = await browser.newPage();
@@ -56,10 +61,10 @@ async function tessellateAll() {
       const { loadPicture } = await import("/engine/picture.js");
       const { tessellate } = await import("/engine/tessellate.js");
       const out = {};
-      for (const name of pictures) {
-        const P = await loadPicture(`/art/${name}`);
+      for (const file of pictures) {
+        const P = await loadPicture(`/art/${file}`);
         const T = tessellate(P);
-        out[name] = {
+        out[file] = {
           unowned: T.unowned,
           tiles: T.tiles.map((t) => {
             const c = Math.cos(t.ang);
@@ -70,14 +75,13 @@ async function tessellateAll() {
               region: P.regions[t.L].name,
               hex: t.stone.hex,
               mat: t.stone.mat,
-              seed: t.seed,
               quad: t.quad.map(([u, v]) => [t.x + u * c - v * s, t.y + u * s + v * c]),
             };
           }),
         };
       }
       return out;
-    }, CORNERS.map((c) => c.picture));
+    }, files);
   } finally {
     await browser.close();
   }
@@ -90,11 +94,6 @@ function hash(x, y, salt) {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
-
-const smooth = (a, b, v) => {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 // A small shift of a stone's brightness, so no two neighbours are cut from quite the same slab.
 function shade(hex, k) {
@@ -112,87 +111,101 @@ function quadPath(q) {
   const p = [num(q[0][0]), num(q[0][1])];
   const d = [];
   for (let k = 1; k < 4; k++) d.push(num(q[k][0] - q[k - 1][0]), num(q[k][1] - q[k - 1][1]));
-  return `M${p.join(" ")}l${d.join(" ").replace(/ -/g, "-")}z`.replace(/ -/g, "-");
+  return `M${p.join(" ")}l${d.join(" ")}z`.replace(/ -/g, "-");
 }
 
-function cornerGroups(corner, tiles) {
+// The stones a picture keeps, in groups of one fill, one grout and one sheen.
+function groupsOf(entry, picture, tiles) {
   const groups = new Map();
   let kept = 0;
   for (const t of tiles) {
-    const d = Math.hypot(t.x - corner.corner[0], t.y - corner.corner[1]);
-    if (t.region === "water" && hash(t.x, t.y, 1) < smooth(corner.thin[0], corner.thin[1], d)) continue;
-    const material = MATERIAL_NAMES[t.mat] === "gold" ? "gold" : MATERIAL_NAMES[t.mat] === "glass" ? "glass" : "marble";
+    const share = picture.keep ? picture.keep(t.region, t.x, t.y) : 1;
+    if (hash(t.x, t.y, 1) < 1 - share) continue;
+    const material = MATERIAL_NAMES[t.mat];
     const step = Math.floor(hash(t.x, t.y, 2) * 3) - 1;
     const fill = shade(t.hex, step * (material === "gold" ? 0.06 : 0.035));
-    const key = `${material} ${fill}`;
-    if (!groups.has(key)) groups.set(key, { material, fill, d: "" });
+    const grout = picture.mortar?.[t.region] ?? scene.mortar.default;
+    const sheen = picture.sheen?.[t.region] ?? "";
+    const key = `${sheen} ${grout} ${fill}`;
+    if (!groups.has(key)) groups.set(key, { sheen, grout, fill, d: "" });
     groups.get(key).d += quadPath(t.quad);
     kept++;
   }
-  const list = [...groups.values()].sort((a, b) => a.material.localeCompare(b.material) || a.fill.localeCompare(b.fill));
-  list.forEach((g, i) => (g.id = `${corner.key}${i.toString(36)}`));
+  const list = [...groups.values()].sort((a, b) => a.sheen.localeCompare(b.sheen) || a.grout.localeCompare(b.grout) || a.fill.localeCompare(b.fill));
+  list.forEach((g, i) => (g.id = `${entry.key}${i.toString(36)}`));
   return { list, kept };
 }
 
-function cornerLayers(list) {
-  const uses = (filter) => list.filter(filter).map((g) => `<use href="#${g.id}"/>`).join("");
-  const all = uses(() => true);
+const uses = (list) => list.map((g) => `<use href="#${g.id}"/>`).join("");
+
+function layers(list) {
+  const grouts = [...new Set(list.map((g) => g.grout))];
+  const { shadow, shadowOpacity, highlight } = scene.relief;
   return [
-    `<g fill="${MORTAR}" stroke="${MORTAR}" stroke-width="2.6" stroke-linejoin="round">${all}</g>`,
-    `<g fill="#05141a" fill-opacity=".75" transform="translate(.8 1.1)">${all}</g>`,
-    `<g fill="#fff" fill-opacity=".14" transform="translate(-.5 -.6)">${all}</g>`,
+    ...grouts.map((c) => `<g fill="${c}" stroke="${c}" stroke-width="2.6" stroke-linejoin="round">${uses(list.filter((g) => g.grout === c))}</g>`),
+    `<g fill="${shadow}" fill-opacity="${shadowOpacity}" transform="translate(.8 1.1)">${uses(list)}</g>`,
+    `<g fill="#fff" fill-opacity="${highlight}" transform="translate(-.5 -.6)">${uses(list)}</g>`,
     list.map((g) => `<use href="#${g.id}" fill="${g.fill}"/>`).join(""),
   ].join("");
 }
 
-function cornerSheen(list) {
-  return Object.entries(SHEEN)
-    .map(([material, grey]) => `<g fill="${grey}">${list.filter((g) => g.material === material).map((g) => `<use href="#${g.id}"/>`).join("")}</g>`)
-    .join("");
+function sheens(list) {
+  const greys = [...new Set(list.map((g) => g.sheen).filter(Boolean))];
+  return greys.map((grey) => `<g fill="${grey}">${uses(list.filter((g) => g.sheen === grey))}</g>`).join("");
 }
 
-// The bottom-right picture hangs from the window's corner, whatever the window's size.
-function place(corner, body) {
-  if (corner.anchor === "top-left") return body;
-  return `<svg x="100%" y="100%" overflow="visible"><g transform="translate(-${corner.corner[0]} -${corner.corner[1]})">${body}</g></svg>`;
+// A picture hangs from its corner of the window, whatever the window's size.
+function place(entry, size, body) {
+  const [w, h] = size;
+  const at = {
+    "top-left": ["", ""],
+    "top-right": [' x="100%"', `translate(-${w} 0)`],
+    "bottom-left": [' y="100%"', `translate(0 -${h})`],
+    "bottom-right": [' x="100%" y="100%"', `translate(-${w} -${h})`],
+  }[entry.anchor];
+  if (!at) throw new Error(`${entry.file}: unknown anchor ${entry.anchor}`);
+  const inner = at[1] ? `<svg${at[0]} overflow="visible"><g transform="${at[1]}">${body}</g></svg>` : body;
+  return `<g class="p-${entry.key}">${inner}</g>`;
 }
-
-const STYLE = [
-  // One raking light crosses the window in about 16 seconds, then the wall rests until the next minute.
-  ".sweep{transform-box:view-box;animation:rake 72s cubic-bezier(.42,0,.58,1) 3s infinite backwards}",
-  "@keyframes rake{0%{transform:translateX(0)}22%,100%{transform:translateX(175%)}}",
-  "@media (prefers-reduced-motion:reduce){.sweep{animation:none;visibility:hidden}}",
-].join("");
 
 function svgOf(built) {
+  const { color, peak, slope, seconds, delay, moving } = scene.light;
+  const style =
+    `.sweep{transform-box:view-box;animation:sweep ${seconds}s cubic-bezier(.42,0,.58,1) ${delay}s infinite backwards}` +
+    `@keyframes sweep{0%{transform:translateX(0)}${Math.round(moving * 100)}%,100%{transform:translateX(175%)}}` +
+    "@media (prefers-reduced-motion:reduce){.sweep{animation:none;visibility:hidden}}" +
+    scene.style;
   const paths = built.flatMap(({ list }) => list.map((g) => `<path id="${g.id}" d="${g.d}"/>`)).join("");
-  const rake =
-    '<linearGradient id="rake" x1="0" y1="0" x2="1" y2=".3">' +
-    '<stop offset="0" stop-color="#fff3d6" stop-opacity="0"/>' +
-    '<stop offset=".5" stop-color="#fff3d6" stop-opacity=".6"/>' +
-    '<stop offset="1" stop-color="#fff3d6" stop-opacity="0"/></linearGradient>';
+  const band =
+    `<linearGradient id="band" x1="0" y1="0" x2="1" y2="${slope}">` +
+    `<stop offset="0" stop-color="${color}" stop-opacity="0"/>` +
+    `<stop offset=".5" stop-color="${color}" stop-opacity="${peak}"/>` +
+    `<stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>`;
   const mask =
     '<mask id="lit" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">' +
-    built.map(({ corner, list }) => place(corner, cornerSheen(list))).join("") +
+    built.map(({ entry, size, list }) => place(entry, size, sheens(list))).join("") +
     "</mask>";
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' +
-    `<style>${STYLE}</style>` +
-    `<defs>${paths}${rake}${mask}</defs>` +
-    `<rect width="100%" height="100%" fill="${GROUND}"/>` +
-    built.map(({ corner, list }) => place(corner, cornerLayers(list))).join("") +
-    '<g mask="url(#lit)"><rect class="sweep" x="-60%" width="60%" height="100%" fill="url(#rake)"/></g>' +
+    `<style>${style}</style>` +
+    `<defs>${paths}${scene.defs}${band}${mask}</defs>` +
+    scene.ground +
+    built.map(({ entry, size, list }) => place(entry, size, layers(list))).join("") +
+    '<g mask="url(#lit)"><rect class="sweep" x="-60%" width="60%" height="100%" fill="url(#band)"/></g>' +
     "</svg>"
   );
 }
 
-const tessellated = await tessellateAll();
-const built = CORNERS.map((corner) => {
-  const { tiles, unowned } = tessellated[corner.picture];
-  const { list, kept } = cornerGroups(corner, tiles);
-  console.log(`${corner.picture}: ${tiles.length} stones cut, ${kept} kept, ${list.length} colour groups, ${unowned} unowned cells`);
-  return { corner, list };
-});
+const files = scene.pictures.map((p) => `${name}/${p.file}`);
+const tessellated = await tessellateAll(files);
+const built = [];
+for (const entry of scene.pictures) {
+  const picture = await import(pathToFileURL(path.join(SCENE_DIR, entry.file)).href);
+  const { tiles, unowned } = tessellated[`${name}/${entry.file}`];
+  const { list, kept } = groupsOf(entry, picture, tiles);
+  console.log(`${name}/${entry.file}: ${tiles.length} stones cut, ${kept} kept, ${list.length} groups, ${unowned} unowned cells`);
+  built.push({ entry, size: [picture.config.panel.w, picture.config.panel.h], list });
+}
 const svg = svgOf(built);
 console.log(`SVG: ${svg.length} characters of ${LIMIT}`);
 if (svg.length > LIMIT) throw new Error(`The scene is ${svg.length} characters; the Svg element takes at most ${LIMIT}.`);
@@ -200,7 +213,7 @@ if (svg.length > LIMIT) throw new Error(`The scene is ${svg.length} characters; 
 await mkdir(path.dirname(OUT), { recursive: true });
 await writeFile(
   OUT,
-  "// Generated by art/build.mjs from art/corner-tl.js and art/corner-br.js with the mosAIc engine. Do not edit.\n" +
+  `// Generated by art/build.mjs from art/${name}/ with the mosAIc engine. Do not edit.\n` +
     `export const SCENE = ${JSON.stringify(svg)}\n`,
 );
 const at = process.argv.indexOf("--svg");

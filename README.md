@@ -126,7 +126,7 @@ Its wrapper is `node <skill-directory>/scripts/mosaic.mjs` and supports the same
 
 ## Put it behind Claude Code
 
-`plugins/mosaic-stone/` is a theme for the Claude Code desktop app: marble, one gilt course, and sea glass in two corners of the window, cut by this engine.
+`plugins/mosaic-stone/` is a theme for the Claude Code desktop app: a fjord at night under an aurora, cut by this engine, with the app's colours in the Nord palette.
 Install it at the prompt of a Claude Code terminal session:
 
 ```text

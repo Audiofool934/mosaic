@@ -53,5 +53,5 @@ Do not edit `hooks/scenes/fjord.generated.ts` or `hooks/make-colors.js` by hand.
 - Only the desktop app draws the scene. The terminal and the editor draw no theme at all.
 - A window narrower than 1000 pixels leaves out the spruces, and a short window lifts the aurora or leaves it out, so the scene does not crowd the summit.
 - Under reduced motion, the shimmer does not move.
-- The SVG is about 90,000 of the 131,072 characters the backdrop allows.
+- The SVG is about 89,000 of the 131,072 characters the backdrop allows.
 - It reads no files, keeps no data, and sends nothing anywhere.

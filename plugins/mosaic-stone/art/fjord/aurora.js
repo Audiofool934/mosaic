@@ -2,18 +2,22 @@
 // One curtain of glass whose courses run upright: green at its lower edge, frost blue above.
 // It hangs in the right margin and falls toward the massif's summit, clear of the column where
 // the words sit. Its rays are in the colour: each narrow column glows to its own height and then
-// darkens into the night, as the rays of a real aurora do. The stones thin out only at its top
-// fringe, and the curtain narrows to a wisp at its western end.
+// darkens into the night, as the rays of a real aurora do. The curtain's upper edge rises and
+// falls with the rays, a stone or two above where each one starts to glow, and the stones are cut
+// to that edge as they are to the lower one. The curtain narrows to a wisp at its western end.
 
 import { rand, rect, shape, smooth01 } from "./shapes.js";
 
 const W = 560;
 const H = 460;
 const FROM = 250;
+const TIP = 280; // where the curtain's western point begins, below the window's title bar
 
-// The curtain's upper edge, falling to the east, and its depth along x.
+// The curtain's full extent, falling to the east: its highest reach and its depth along x, which
+// comes to a point at the tip.
 const top = (x) => 22 + 0.55 * (x - FROM) + 14 * Math.sin(x / 48 + 0.6) + 6 * Math.sin(x / 19 + 2);
-const deep = (x) => (110 + 14 * Math.sin(x / 60 + 1.1)) * (0.15 + 0.85 * smooth01(FROM, 380, x));
+const deep = (x) =>
+  (110 + 14 * Math.sin(x / 60 + 1.1)) * (0.15 + 0.85 * smooth01(FROM, 380, x)) * smooth01(TIP, TIP + 50, x);
 
 // Rays: each 8-unit column glows to its own height, 1 the whole depth, 0 only its lower edge.
 const RAY = 8;
@@ -27,18 +31,28 @@ const reach = (() => {
   return soft.map((v, i) => Math.min(1, Math.max(0, 0.5 + 1.6 * (v - 0.5) + 0.2 * Math.sin(i / 9))));
 })();
 
-const rayAt = (x) => reach[Math.max(0, Math.min(reach.length - 1, Math.floor(x / RAY)))];
+// A ray's reach at x, running straight from one column's value to the next, so the edge flows.
+function rayAt(x) {
+  const f = Math.max(0, Math.min(reach.length - 1, x / RAY));
+  const i = Math.min(reach.length - 2, Math.floor(f));
+  return reach[i] + (reach[i + 1] - reach[i]) * (f - i);
+}
+
+// Where the glow begins, as a share of the depth from the lower edge, and the stones' upper edge
+// a little above it.
+const glowFrom = (ray) => 0.25 + 0.7 * ray;
+const bottom = (x) => top(x) + deep(x);
+const crest = (x) => bottom(x) - deep(x) * Math.min(1, glowFrom(rayAt(x)) + 0.12);
 
 // One column of the curtain, from its upper edge to its lower edge.
 function column(x0) {
   const x1 = x0 + RAY;
-  return [[x0, top(x0)], [x1, top(x1)], [x1, top(x1) + deep(x1)], [x0, top(x0) + deep(x0)]];
+  return [[x0, crest(x0)], [x1, crest(x1)], [x1, bottom(x1)], [x0, bottom(x0)]];
 }
 
 // The column's colour from top to bottom: night above the ray's reach, then blue, frost and green.
 function glow(x0) {
-  const ray = rayAt(x0);
-  const lit = 1 - (0.25 + 0.7 * ray); // where the glow begins, as a share of the depth from the top
+  const lit = 1 - glowFrom(rayAt(x0 + RAY / 2)); // where the glow begins, as a share of the depth from the top
   return [
     [0, "#2E3440"],
     [Math.max(0.02, lit - 0.1), "#353c4a"],
@@ -78,19 +92,16 @@ export function regions() {
 
 export function draw(g, mode, D) {
   D.fill(rect(0, 0, W, H), "sky", "#2E3440");
-  for (let x = FROM; x < W; x += RAY) {
+  for (let x = TIP; x < W; x += RAY) {
     const y0 = Math.min(top(x), top(x + RAY));
-    const y1 = Math.max(top(x) + deep(x), top(x + RAY) + deep(x + RAY));
+    const y1 = Math.max(bottom(x), bottom(x + RAY));
     D.fill(shape(column(x)), "aurora", D.linear(0, y0, 0, y1, glow(x)));
   }
 }
 
-// None of the sky. The curtain thins out over its top fringe, where its stones are near the
-// night's colour, and fades out at its western end.
-export function keep(region, x, y) {
-  if (region !== "aurora") return 0;
-  const up = 1 - (y - top(x)) / deep(x);
-  return (1 - smooth01(0.5, 1, up)) * smooth01(FROM, FROM + 90, x);
+// None of the sky, and every stone of the curtain.
+export function keep(region) {
+  return region === "aurora" ? 1 : 0;
 }
 
 export const sheen = { aurora: "#fff" };

@@ -83,7 +83,7 @@ Whether the stones feel on the beat, and how the track and the stones balance, s
 ## A wall bent into a dome
 
 These results were observed on 24 December 2026 on an Apple M6 with macOS 27 and Chromium 156, ANGLE Metal.
-The film was a test of 46 seconds with 114,434 stones in one dome; it is not part of the distributions, and no shipped example has a dome yet.
+The film was a test of 46 seconds with up to 116,735 stones in one dome, 100,064 of them in one picture; it is not part of the distributions, and no shipped example has a dome yet.
 
 The film was rendered whole at 60 frames a second, wide, square and tall, and inspected on contact sheets and in single frames.
 A frame with the stones flying out of the light, and one with them going back to it, each had the same bytes in two separate renders.

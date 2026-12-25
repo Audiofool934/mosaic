@@ -25,14 +25,22 @@ export function validateProject(input) {
     if (s.in?.arc !== undefined && !(Number.isFinite(s.in.arc) && s.in.arc >= 0)) throw new Error(`${s.id}: arc must be a number from 0.`);
     if (s.in?.settle !== undefined && !(Array.isArray(s.in.settle) && s.in.settle.length === 2 && s.in.settle.every(Number.isFinite) && s.in.settle[0] < s.in.settle[1])) throw new Error(`${s.id}: settle must be [from, to].`);
     if (s.in?.focus !== undefined && !(isPoint(s.in.focus) || (Array.isArray(s.in.focus) && s.in.focus.length > 0 && s.in.focus.every(isPoint)))) throw new Error(`${s.id}: focus must be [x, y], or a list of them.`);
-    for (const key of ['reach', 'columns']) {
+    for (const key of ['reach', 'columns', 'rows']) {
       if (s.in?.[key] !== undefined && !(Number.isFinite(s.in[key]) && s.in[key] > 0)) throw new Error(`${s.id}: ${key} must be a length in millimetres.`);
     }
+    if (s.move !== undefined && !(Array.isArray(s.move) && s.move.length > 0 && s.move.every((k, i) => Array.isArray(k) && k.length === 3 && k.every(Number.isFinite) && (!i || k[0] > s.move[i - 1][0])))) throw new Error(`${s.id}: move must be [seconds, x, y] keys in order, in millimetres from where the scene is hung.`);
     if (s.at !== undefined && (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every(Number.isFinite))) throw new Error(`${s.id}: at must be [x, y] in millimetres.`);
     if (s.in?.music !== undefined && typeof s.in.music !== 'boolean') throw new Error(`${s.id}: music must be true or false.`);
     if (s.front !== undefined && typeof s.front !== 'boolean') throw new Error(`${s.id}: front must be true or false.`);
   }
   if (p.scenes[0].start !== 0) throw new Error('The first scene must start at zero.');
+  if (p.touch !== undefined) {
+    const h = p.touch;
+    const sample = (s, i) => Array.isArray(s) && (s.length === 3 || s.length === 4) && s.every(Number.isFinite) && (s[3] === undefined || (s[3] >= 0 && s[3] <= 1)) && (!i || s[0] >= h.path[i - 1][0]);
+    if (!h || typeof h !== 'object' || Array.isArray(h) || !Array.isArray(h.path) || !h.path.length || !h.path.every(sample)) throw new Error("touch needs a path of [seconds, x, y] or [seconds, x, y, strength] samples in order, in the wall's millimetres.");
+    if (h.radius !== undefined && !(Number.isFinite(h.radius) && h.radius > 0)) throw new Error('touch: radius must be a length in millimetres.');
+  }
+  if (p.coat !== undefined && !(typeof p.coat === 'string' && /^#[0-9a-f]{6}$/i.test(p.coat))) throw new Error('coat must be a colour written as #rrggbb.');
   if (p.music !== undefined) {
     const m = p.music;
     if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Error('music must be an object.');

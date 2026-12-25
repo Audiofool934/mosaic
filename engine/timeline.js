@@ -302,7 +302,7 @@ function buildInstances(layer, aspect) {
     const tiltAmp = mat === MAT.GOLD || mat === MAT.SILVER ? 0.085 : mat === MAT.MARBLE ? 0.022 : stone ? 0.03 : 0.045;
     const tx = (hash(i, 11) - 0.5) * 2 * tiltAmp;
     const ty = (hash(i, 13) - 0.5) * 2 * tiltAmp;
-    const lift = (clamp(0.24 * thick * 1000, 0.9, 1.8) + (hash(i, 17) - 0.5) * 0.4) / 1000;
+    const lift = (clamp(0.24 * thick * 1000, 0.9, 1.8) + (hash(i, 17) - 0.5) * 0.4) / 1000 + (t.raise || 0);
     const camDist = layer.cam.W(t.T) / 1000 / (2 * Math.tan(FOVY / 2) * aspect);
     const drop = (1.6 * s / 1000 + 0.014 * camDist) * (0.8 + 0.4 * hash(i, 19)) * (t.dropK || 1);
     const fall = (t.fall || 0.3) * (0.85 + 0.3 * hash(i, 23));
@@ -524,7 +524,10 @@ export async function loadFilm(source, opts = {}) {
         // World y runs up the wall, panel y down it.
         return [rip.dir[0] / l, -rip.dir[1] / l, (2 * Math.PI) / (rip.wavelength / 1000), (2 * Math.PI * (rip.speed / 1000)) / (rip.wavelength / 1000)];
       })() : [1, 0, 0, 0],
-      timing: { base: T.timing }
+      timing: { base: T.timing },
+      // A scene set `move` slides over the wall: its place at each time, as offsets from where
+      // it is hung, in world metres.
+      move: s.move ? s.move.map(([t, x, y]) => [t, x / 1000, -y / 1000]) : null
     };
     const tiles = T.tiles.slice();
     const owners = [{ owner: T.cells.owner, stones: T.cells.stoneCount, bySi: null, offset: 0, tiles: T.tiles }];
@@ -567,6 +570,8 @@ export async function loadFilm(source, opts = {}) {
       if (reg.type) t.flags = (t.flags || 0) | FLAG_TYPE;
       if (reg.still) t.flags = (t.flags || 0) | FLAG_STILL;
       if (reg.ripple) t.ripple = reg.ripple;
+      // A region set `raise` stands that many millimetres off the wall, as relief does.
+      if (reg.raise) t.raise = reg.raise / 1000;
     });
 
     // Arrival into the scene.
@@ -703,7 +708,7 @@ export async function loadFilm(source, opts = {}) {
 export function packFilm(film) {
   const plain = ({ layer, picture, ...scene }) => scene;
   const layers = film.layers.map((L) => ({
-    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, fly: L.fly,
+    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, fly: L.fly, move: L.move,
     timing: L.timing, count: L.count, data: L.data, bed: L.bed, lists: drawLists(L), first: L.first, last: L.last, cfg: L.pic.cfg
   }));
   const film2 = { table: { ...film.table, scenes: film.table.scenes.map(plain) }, fps: film.fps, aspect: film.aspect, no: film.no, scenes: film.scenes.map(plain), layers };
@@ -891,19 +896,28 @@ function flowInto(film, A, B, flow) {
   };
   // A wall set as columns `columns` millimetres wide, side by side from the left of the
   // incoming picture, pairs its stones within each column, so none flies further than its
-  // own; otherwise they are paired across the whole.
+  // own; otherwise they are paired across the whole. With `rows` as well, a height in
+  // millimetres counted down from the incoming picture's top, they are paired within each
+  // cell of that grid, so a picture can turn into another where it lies.
   const colW = flow.columns ? flow.columns / 1000 : 0;
-  const columnOf = (layer, t) => (colW ? Math.floor((toWorld(layer, t.x, t.y)[0] - B.world[0]) / colW) : 0);
+  const rowH = flow.rows ? flow.rows / 1000 : 0;
+  const cellOf = (layer, t) => {
+    const [x, y] = toWorld(layer, t.x, t.y);
+    return [colW ? Math.floor((x - B.world[0]) / colW) : 0, rowH ? Math.floor((B.world[1] - y) / rowH) : 0];
+  };
   const columns = new Map();
   for (const [list, layer, side] of [[As, A, 0], [Bs, B, 1]]) {
     for (const t of list) {
-      const c = columnOf(layer, t);
-      if (!columns.has(c)) columns.set(c, [[], []]);
-      columns.get(c)[side].push(t);
+      const [c, r] = cellOf(layer, t), cell = c + 65536 * r;
+      if (!columns.has(cell)) columns.set(cell, { c, r, sides: [[], []] });
+      columns.get(cell).sides[side].push(t);
     }
   }
-  for (const [c, [Ac, Bc]] of columns) {
-    const span = (r) => (colW ? [B.world[0] + c * colW, B.world[0] + (c + 1) * colW, r[2], r[3]] : r);
+  for (const { c, r, sides: [Ac, Bc] } of columns.values()) {
+    const span = (rect) => [
+      ...(colW ? [B.world[0] + c * colW, B.world[0] + (c + 1) * colW] : [rect[0], rect[1]]),
+      ...(rowH ? [B.world[1] - (r + 1) * rowH, B.world[1] - r * rowH] : [rect[2], rect[3]])
+    ];
     pairUp(Ac, Bc, span(rA), span(rB));
   }
   for (const t of As) delete t.k;

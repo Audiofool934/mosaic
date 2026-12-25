@@ -2,7 +2,7 @@
 // float texture; a key light with shadows, a fill, and up to four point lights;
 // a procedural lime bed with the sinopia drawn on it; four jittered subframes of
 // motion blur; thin-lens depth of field; AgX. Grown from piece/odyssey-lantern.
-import { clamp, halton, invert, lookAt, mat4Mul, ortho, perspective, v3norm, xform } from "./util.js";
+import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v3norm, xform } from "./util.js";
 
 // Per stone, ten RGBA32F texels:
 //   A: x, y (world, m), T (seat time), seed
@@ -17,7 +17,16 @@ import { clamp, halton, invert, lookAt, mat4Mul, ortho, perspective, v3norm, xfo
 //   J: ignition time, extinction time, glint amplitude, flags * 10 + exit duration
 export const TEXELS = 10;
 // A picture that does not rise, and flights of the usual height from the wall.
-const NO_RISE = [0, 0, 0, 0], NO_FLY = [1, 0];
+const NO_RISE = [0, 0, 0, 0], NO_FLY = [1, 0], NO_SHIFT = [0, 0];
+// How far a picture that moves over the wall has slid at t, in world metres: smoothly through
+// its keys, and at rest before the first and after the last.
+function shiftAt(layer, t) {
+  if (!layer.move) return NO_SHIFT;
+  const keys = layer.move;
+  layer.slide ??= [monotone(keys.map((k) => [k[0], k[1]]), 0), monotone(keys.map((k) => [k[0], k[2]]), 0)];
+  const u = Math.min(keys.at(-1)[0], Math.max(keys[0][0], t));
+  return [layer.slide[0](u), layer.slide[1](u)];
+}
 export const PER_ROW = 256;
 export const FLAG_TYPE = 1;
 // A stone of a region set still: it never answers the pointer, as a frame round a picture.
@@ -271,6 +280,8 @@ uniform float uFlicker;
 uniform vec4 uRise;
 uniform vec4 uSettle;
 uniform vec2 uFly;
+// How far this picture has slid over the wall, if it moves.
+uniform vec2 uShift;
 ${RISE}
 ${POINTER_CURL}
 vec4 iA;
@@ -313,7 +324,7 @@ bool stoneHidden() {
   if (uTime > iG.x + exitDur()) return true;
   // A stone that sits on its own seat, or falls onto it, can be culled off screen.
   if (uTime < iG.x && !(flies() && uTime < iA.z)) {
-    vec4 cc = uVP * vec4(iA.xy, 0.0, 1.0);
+    vec4 cc = uVP * vec4(iA.xy + uShift, 0.0, 1.0);
     if (cc.w > 0.0) {
       float m = cc.w * 1.25 + 0.05;
       if (abs(cc.x) > m || abs(cc.y) > m) return true;
@@ -413,6 +424,7 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
     float a = length(turn);
     if (a > 1e-6) R = rotAxis(turn / a, 0.32 * a) * R;
   }
+  off.xy += uShift;
 }
 // Lit smalti: on from its ignition, out at its extinction, flickering on seeded
 // noise; a laid stone glows as it lands, and a flying one carries its source's light.
@@ -1467,6 +1479,7 @@ export function createRenderer(gl, opts) {
       gl.uniform4fv(prog.u.uRise, layer.rise || NO_RISE);
       gl.uniform4fv(prog.u.uSettle, layer.settle || NO_RISE);
       gl.uniform2fv(prog.u.uFly, layer.fly || NO_FLY);
+      gl.uniform2fv(prog.u.uShift, shiftAt(layer, t));
       gl.bindVertexArray(geo.vao);
       const R = layer.gpu.rows, C = layer.gpu.columns;
       // The stretches of the layer's list to draw, as [first, last) pairs.
@@ -1538,12 +1551,13 @@ export function createRenderer(gl, opts) {
       gl.uniform1i(loc, unit);
     }
 
-    function setBed(u, suffix, layer, unit0) {
+    function setBed(u, suffix, layer, unit0, t) {
+      const slid = shiftAt(layer, t);
       bindTex(unit0, layer.gpu.inst, u["uInst" + suffix]);
       bindTex(unit0 + 1, layer.gpu.own, u["uOwn" + suffix]);
       bindTex(unit0 + 2, layer.gpu.own2, u["uOwn2" + suffix]);
       bindTex(unit0 + 3, layer.gpu.sin, u["uSin" + suffix]);
-      gl.uniform4f(u["uPanel" + suffix], layer.world[0], layer.world[1], layer.W, layer.H);
+      gl.uniform4f(u["uPanel" + suffix], layer.world[0] + slid[0], layer.world[1] + slid[1], layer.W, layer.H);
       gl.uniform3fv(u["uGrout" + suffix], layer.grout);
       gl.uniform2fv(u["uWet" + suffix], layer.wet);
       if (u["uRise" + suffix]) gl.uniform4fv(u["uRise" + suffix], layer.rise || NO_RISE);
@@ -1582,7 +1596,7 @@ export function createRenderer(gl, opts) {
         gl.uniform1f(clearProg.u.uTime, t);
         gl.bindVertexArray(bedVao);
         for (const layer of front) {
-          setBed(clearProg.u, "B", layer, 8);
+          setBed(clearProg.u, "B", layer, 8, t);
           gl.drawArrays(gl.TRIANGLES, 0, 6);
         }
         gl.colorMask(true, true, true, true);
@@ -1614,8 +1628,8 @@ export function createRenderer(gl, opts) {
       for (const layer of front) pairs.push([layer, null]);
       pairs.forEach(([B, A, bare], k) => {
         const inFront = B.scene.front && !bare;
-        setBed(u, "B", B, 8);
-        setBed(u, "A", A || B, 12);
+        setBed(u, "B", B, 8, t);
+        setBed(u, "A", A || B, 12, t);
         gl.uniform1i(u.uHasA, A ? 1 : 0);
         gl.uniform1i(u.uOver, k ? 1 : 0);
         gl.uniform1i(u.uFront, inFront ? 1 : 0);

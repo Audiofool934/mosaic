@@ -5,9 +5,9 @@ They describe the 0.1.0 local release candidate; other platforms have not been v
 
 ## Automated checks
 
-`npm test` passes 74 tests covering manifest validation, image analysis, distance transforms, command input, project generation and image import, the page-wall example, a film's score and its mix, a track's onsets and the stones laid on them, local preview isolation, and distribution integrity.
-`npm run check` checks the syntax of all 64 JavaScript modules.
-These two counts were last taken on 11 November 2026 on macOS with Node 24.
+`npm test` passes 83 tests covering manifest validation, image analysis, distance transforms, command input, project generation and image import, the page-wall example, a film's score and its mix, a track's onsets and the stones laid on them, a dome's map and its camera, local preview isolation, and distribution integrity.
+`npm run check` checks the syntax of all 73 JavaScript modules.
+These two counts were last taken on 24 December 2026 on macOS with Node 24.
 `npm run test:browser` passes seven GPU lifecycle and rendering checks using Chromium 153 with ANGLE Metal and 9,340 stones at 640 by 360 pixels.
 
 - Seeking frames in different orders produces identical pixels.
@@ -79,6 +79,17 @@ A subject that touches the panel's edge is not centred in its shot, since the vi
 
 The film was checked by these measurements and by its frames, not by ear or by eye in motion.
 Whether the stones feel on the beat, and how the track and the stones balance, still need a listener.
+
+## A wall bent into a dome
+
+These results were observed on 24 December 2026 on an Apple M6 with macOS 27 and Chromium 156, ANGLE Metal.
+The film was a test of 46 seconds with up to 116,735 stones in one dome, 100,064 of them in one picture; it is not part of the distributions, and no shipped example has a dome yet.
+
+The film was rendered whole at 60 frames a second, wide, square and tall, and inspected on contact sheets and in single frames.
+A frame with the stones flying out of the light, and one with them going back to it, each had the same bytes in two separate renders.
+Four flat examples, `nocturne`, `inscription`, `materials` and `vine`, were compared with the engine before the dome, one frame each at 960 pixels wide.
+Between 23 and 54 pixels of each frame differed, by at most 4 levels of 255.
+The dome's map, its camera and its manifest are covered by the automated tests, but `npm run test:browser` draws no dome.
 
 ## Agent portability
 

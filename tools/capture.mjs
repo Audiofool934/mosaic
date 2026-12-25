@@ -259,7 +259,7 @@ export async function capture({ kind, projectFile, project, width, samples, from
       createdAt: new Date().toISOString(), title: project.title || 'Untitled mosaic',
       width, height, fps: project.fps, seed: project.seed,
       ...(kind === 'render' ? { from, to, frames: to - from, duration: (to - from) * project.fps[1] / project.fps[0] } : { time }),
-      settings: { samples, shadowSize: 4096, interaction: 'none', angle: process.env.ANGLE || (process.platform === 'darwin' ? 'metal' : 'swiftshader'), ...(kind === 'render' ? { codec: 'libx264', crf: 16, pixelFormat: 'yuv420p', audio } : {}) },
+      settings: { samples, shadowSize: 4096, interaction: project.touch ? 'touch' : 'none', angle: process.env.ANGLE || (process.platform === 'darwin' ? 'metal' : 'swiftshader'), ...(kind === 'render' ? { codec: 'libx264', crf: 16, pixelFormat: 'yuv420p', audio } : {}) },
       inputHashes: inputs, outputHash: await fileHash(temporaryOut),
       stones: info.stones, setupMs: info.setupMs, elapsedMs: Date.now() - started
     };

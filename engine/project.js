@@ -21,6 +21,7 @@ export function validateProject(input) {
     lastStart = s.start;
     if (s.in && !['laid', 'flow', 'settled'].includes(s.in.type)) throw new Error(`${s.id}: unknown entry type.`);
     if (s.in?.type === 'flow' && (!Array.isArray(s.in.launch) || !Array.isArray(s.in.land))) throw new Error(`${s.id}: flow requires launch and land intervals.`);
+    if (s.out?.type === 'gather' && !(Array.isArray(s.out.to) && s.out.to.length === 3 && s.out.to.every(Number.isFinite) && Number.isFinite(s.out.at))) throw new Error(`${s.id}: gather needs at, its time, and to, a place of three numbers.`);
     if (s.in?.rise !== undefined && !(Array.isArray(s.in.rise) && s.in.rise.length === 3 && s.in.rise.every(Number.isFinite) && s.in.rise[0] < s.in.rise[1] && s.in.rise[2] >= 0)) throw new Error(`${s.id}: rise must be [from, to, millimetres].`);
     if (s.in?.arc !== undefined && !(Number.isFinite(s.in.arc) && s.in.arc >= 0)) throw new Error(`${s.id}: arc must be a number from 0.`);
     if (s.in?.settle !== undefined && !(Array.isArray(s.in.settle) && s.in.settle.length === 2 && s.in.settle.every(Number.isFinite) && s.in.settle[0] < s.in.settle[1])) throw new Error(`${s.id}: settle must be [from, to].`);
@@ -41,6 +42,9 @@ export function validateProject(input) {
     if (h.radius !== undefined && !(Number.isFinite(h.radius) && h.radius > 0)) throw new Error('touch: radius must be a length in millimetres.');
   }
   if (p.coat !== undefined && !(typeof p.coat === 'string' && /^#[0-9a-f]{6}$/i.test(p.coat))) throw new Error('coat must be a colour written as #rrggbb.');
+  if (p.dome !== undefined) checkDome(p.dome);
+  if (p.light !== undefined) checkLight(p.light, p.dome !== undefined);
+  if (p.bloom !== undefined && !(isRecord(p.bloom) && [p.bloom.power, p.bloom.floor].every((v) => v === undefined || (Number.isFinite(v) && v >= 0)))) throw new Error('bloom takes a power and a floor, numbers from 0.');
   if (p.music !== undefined) {
     const m = p.music;
     if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Error('music must be an object.');
@@ -56,6 +60,30 @@ export function validateProject(input) {
     }
   }
   return p;
+}
+
+const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+// A number, or [seconds, ...n numbers] keys in order; a fixed list of n numbers will do as well.
+const isKeys = (v, n) => (n === 1 && Number.isFinite(v)) || (Array.isArray(v) && v.length > 0 && (
+  v.every((k, i) => Array.isArray(k) && k.length === n + 1 && k.every(Number.isFinite) && (!i || k[0] > v[i - 1][0])) || (n > 1 && v.length === n && v.every(Number.isFinite))));
+
+function checkDome(dome) {
+  if (!isRecord(dome) || !Array.isArray(dome.at) || dome.at.length !== 2 || !dome.at.every(Number.isFinite) || !(Number.isFinite(dome.radius) && dome.radius > 0)) throw new Error('dome needs at, its crown as [x, y] on the wall, and a radius, in millimetres.');
+  for (const [key, n, what] of [['look', 2, 'an azimuth and an altitude'], ['eye', 3, 'an azimuth, an altitude, and how far out'], ['fov', 1, 'degrees'], ['roll', 1, 'degrees'], ['aperture', 1, 'metres'], ['focus', 1, 'a share of the distance']]) {
+    if (dome.camera?.[key] !== undefined && !isKeys(dome.camera[key], n)) throw new Error(`dome.camera: ${key} must be ${what}, or keys of them with their seconds first, in order.`);
+  }
+}
+
+function checkLight(light, inDome) {
+  if (!isRecord(light)) throw new Error('light must be an object.');
+  if (light.points === undefined) return;
+  if (!Array.isArray(light.points) || light.points.length > 4 || !light.points.every(isRecord)) throw new Error('light: points must be a list of up to four lights.');
+  for (const p of light.points) {
+    for (const key of inDome ? ['az', 'alt', 'out', 'power', 'glow', 'shine'] : ['power']) {
+      if (p[key] !== undefined && !isKeys(p[key], 1)) throw new Error(`light: a point's ${key} must be a number, or [seconds, value] keys in order.`);
+    }
+    if (p.casts !== undefined && typeof p.casts !== 'boolean') throw new Error("light: a point's casts must be true or false.");
+  }
 }
 
 export async function readProject(source, baseURL = globalThis.location?.href) {

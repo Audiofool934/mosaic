@@ -229,6 +229,25 @@ Nothing is drawn while the stones are still: a column of rooms rests once laid, 
 Images imported through that studio are processed locally.
 An application that loads remote image URLs still needs the server's normal cross-origin permission to read those images.
 
+## A dome
+
+A project's `dome` bends its wall into the inside of a sphere: `at` is the crown, as `[x, y]` on the wall in millimetres, and `radius` is the sphere's, in millimetres too.
+Everything is still worked out on the flat wall: the cut of the stones, their poses, their flights, and every shadow.
+Only then is the space in front of the wall mapped into the room, by a reflection in the wall and an inversion about the point opposite the crown (`engine/dome.js` on the page, `DOME_GLSL` in the shaders).
+The map keeps every angle, so a stone keeps its shape and its bevels, and a straight flight in front of the wall becomes an arc across the room.
+Its scale grows away from the crown, to twice as large on the wall at the horizon as in the room, so a picture for a dome gives its regions a `ramp` from the crown outward to keep its stones one size.
+Without a `dome` the map leaves every position as it is.
+
+In a dome the film has one camera and one set of lights, and both have places in the room: an azimuth in degrees, turning right as seen from the middle; an altitude, 90 at the crown; and how far out, as a share of the radius.
+`dome.camera` keys what the camera looks at (`look`), where it stands (`eye`), and how wide it sees (`fov`), with `roll`, `aperture`, and `focus`.
+The project's own `light` replaces its pictures', and its `points` move by keys; the first point that `casts` throws the shadows of the stones, drawn on the flat wall from where it stands in front of it.
+A point's `glow` draws the light itself, and the project's `bloom` spreads what is brighter than its `floor`.
+
+A picture can say itself when each stone lands: `config.lay({ x, y, region, seed, line })` returns `at`, and, for a stone that flies out of the light, `from` as `[x, y, height]` in the picture's millimetres and `launch`.
+A scene that goes out with `"type": "gather"` has every stone drawn off the wall into the place `to`, when `config.leave` says or in a wave from there, and the wall is left bare with its drawing on it.
+A picture's `lay` and `leave` are used where the picture is cut and are not handed over from a worker.
+A film can have up to 400,000 stones in a picture.
+
 ## Reproducible frames and live input
 
 Exported frames are evaluated from explicit time, source, seed, and render settings.
@@ -302,7 +321,7 @@ Tests compare generated files with their canonical sources, verify notice inclus
 
 ## Limits and verification
 
-Keep scene layers below 65,536 stones and authored pictures within 254 named regions.
+Keep scene layers within 400,000 stones and authored pictures within 254 named regions.
 The engine rejects oversized working rasters and requires WebGL2 with the floating-point framebuffer features used by the renderer.
 Image conversion approximates colors and boundaries; it does not identify semantic objects or maintain coherence across video frames.
 

@@ -2,6 +2,7 @@
 // float texture; a key light with shadows, a fill, and up to four point lights;
 // a procedural lime bed with the sinopia drawn on it; four jittered subframes of
 // motion blur; thin-lens depth of field; AgX. Grown from piece/odyssey-lantern.
+import { meets, wallAt } from "./dome.js";
 import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v3norm, xform } from "./util.js";
 
 // Per stone, ten RGBA32F texels:
@@ -11,13 +12,15 @@ import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v
 //   D: linear rgb, material
 //   E: thickness, bevel, tilt x, tilt y
 //   F: emission, seated lift, drop height, fall duration
-//   G: U (lift-off time), exit angle, exit speed, entry angle (>= 100 drops straight down)
+//   G: U (lift-off time), exit angle, exit speed, entry angle (>= 100 drops straight down), or,
+//      for a stone that flies in from the film's light, the height it sets out from (m)
 //   H: flight source x, y (world, m), launch time (before T: the stone flies in from the source), turn at launch
 //   I: source linear rgb, source emission
 //   J: ignition time, extinction time, glint amplitude, flags * 10 + exit duration
 export const TEXELS = 10;
 // A picture that does not rise, and flights of the usual height from the wall.
 const NO_RISE = [0, 0, 0, 0], NO_FLY = [1, 0], NO_SHIFT = [0, 0];
+const DRAWN = [0, 0, 0, 1];
 // How far a picture that moves over the wall has slid at t, in world metres: smoothly through
 // its keys, and at rest before the first and after the last.
 function shiftAt(layer, t) {
@@ -44,6 +47,29 @@ const SPRING = { omega: 16, zeta: 0.55, spread: 0.15 };
 // share of its shorter side.
 export const INSETS = 16;
 export const INSET_REACH = 0.3;
+
+// A wall can be bent into a dome (the project's dome). Every stone, light and shadow is still
+// worked out on the flat wall, and only then is the space in front of the wall mapped into the
+// inside of a sphere, by a reflection in the wall and an inversion about the point opposite the
+// crown. That map keeps every angle, so each stone keeps its shape and its bevels, a stone that
+// hovers off the wall hovers inside the dome, and a flight between two places arcs across the
+// room. uDome is the crown on the wall (world xy), the dome's radius (m), and how far the wall
+// reaches from the crown (m), or 0 for a flat wall, which these leave exactly as it is.
+const DOME_GLSL = `
+uniform vec4 uDome;
+vec3 roomAt(vec3 p) {
+  if (uDome.w <= 0.0) return p;
+  vec3 d = vec3(p.xy - uDome.xy, -p.z - 2.0 * uDome.z);
+  return vec3(uDome.xy, 2.0 * uDome.z) + d * (4.0 * uDome.z * uDome.z / dot(d, d));
+}
+// A direction in the room, as the flat wall has it at p.
+vec3 wallward(vec3 p, vec3 v) {
+  if (uDome.w <= 0.0) return v;
+  vec3 n = normalize(vec3(p.xy - uDome.xy, -p.z - 2.0 * uDome.z));
+  v -= 2.0 * dot(n, v) * n;
+  return vec3(v.xy, -v.z);
+}
+`;
 
 const GLSL_COMMON = `
 // Hash without Sine: David Hoskins, via David A Roberts MIT port.
@@ -99,6 +125,7 @@ uniform highp sampler2DShadow uKeySh;
 uniform mat4 uKeyM;
 uniform vec2 uKeyTx;
 uniform float uSpin;
+${DOME_GLSL}
 const vec2 PD[4] = vec2[4](vec2(0.33, 0.33), vec2(-0.86, 0.42), vec2(0.42, -0.86), vec2(-0.18, -0.18));
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float pcf(highp sampler2DShadow sm, vec3 s, float r) {
@@ -113,6 +140,24 @@ float shadowKey(vec3 P, vec3 N) {
   vec3 s = q.xyz * 0.5 + 0.5;
   if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || s.z > 1.0) return 1.0;
   return pcf(uKeySh, s - vec3(0.0, 0.0, 0.0004), uKeyTx.x);
+}
+// The shadows of a light that stands near the wall. A stone's top is carried along the light's
+// ray to the wall, so the map lies on the wall in view, as sharp in one place as in another, and
+// holds how high off the wall the highest stone on each ray is. uCast is the light over the flat
+// wall, and 1 if it throws shadows; uCastM takes the wall in view to the map; uCastTop is the
+// height the map reaches.
+uniform highp sampler2DShadow uCastSh;
+uniform vec4 uCast;
+uniform vec4 uCastM;
+uniform vec3 uCastTx;
+float shadowCast(vec3 P, vec3 N) {
+  if (uCast.w < 0.5) return 1.0;
+  vec3 p = P + N * uCastTx.y;
+  float z = clamp(p.z, 0.0, 0.92 * uCast.z);
+  vec2 q = uCast.xy + (p.xy - uCast.xy) * uCast.z / (uCast.z - z);
+  vec2 s = (q - uCastM.xy) * uCastM.zw;
+  if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) return 1.0;
+  return pcf(uCastSh, vec3(s, 1.0 - z / uCastTx.z - 0.0006), uCastTx.x);
 }
 vec3 brdf(vec3 N, vec3 V, vec3 L, vec3 albedo, float metal, float rough, vec3 F0, float wrap) {
   vec3 H = normalize(L + V);
@@ -150,14 +195,18 @@ vec3 shade(vec3 P, vec3 N, vec3 V, vec3 albedo, float metal, float rough, vec3 F
   col += brdf(N, V, uFillDir, albedo, metal, min(rough + 0.15, 1.0), F0, wrap + 0.3) * uFillCol * ao * sideAo;
   // Fire, lamps, and the eye: point lights that rake the stones, with the soft bounce
   // they throw around a dark room.
+  vec3 at = roomAt(P);
   for (int i = 0; i < ${POINTS}; i++) {
     if (uPt[i].w <= 0.0) continue;
-    vec3 Lv = uPt[i].xyz - P;
+    vec3 Lv = wallward(P, uPt[i].xyz - at);
     float d2 = dot(Lv, Lv);
     vec3 L = Lv * inversesqrt(d2);
     vec3 c = uPtCol[i] * uPt[i].w;
-    col += brdf(N, V, L, albedo, metal, clamp(rough + 0.012 / sqrt(d2), 0.0, 1.0), F0, wrap) * c / (d2 + 0.0006) * sideAo;
+    float shade = i == 0 ? shadowCast(P, N) : 1.0;
+    col += brdf(N, V, L, albedo, metal, clamp(rough + 0.012 / sqrt(d2), 0.0, 1.0), F0, wrap) * c / (d2 + 0.0006) * sideAo * shade;
     col += (1.0 - metal) * albedo * c * (0.11 / (d2 + 0.005)) * (0.6 + 0.4 * hemi) * ao * sideAo;
+    // In a dome gold sees the lit stones round the light as well as the light.
+    if (uDome.w > 0.0) col += metal * F0 * c * (0.3 / (d2 + 0.02)) * pow(0.5 + 0.5 * dot(R, L), 4.0) * ao * sideAo;
   }
   // The lamp shines straight down in a cone with a soft edge, and polished stones mirror it.
   if (uLamp.w > 0.0) {
@@ -279,11 +328,15 @@ uniform float uFlicker;
 // how high they arc, as a share of the usual, and how high they set out from, in metres.
 uniform vec4 uRise;
 uniform vec4 uSettle;
+// Where the stones that leave are drawn to, in front of the wall, and 1; or 0 for the ones that
+// are swept off along it.
+uniform vec4 uGather;
 uniform vec2 uFly;
 // How far this picture has slid over the wall, if it moves.
 uniform vec2 uShift;
 ${RISE}
 ${POINTER_CURL}
+${DOME_GLSL}
 vec4 iA;
 vec4 iB;
 vec4 iC;
@@ -324,7 +377,7 @@ bool stoneHidden() {
   if (uTime > iG.x + exitDur()) return true;
   // A stone that sits on its own seat, or falls onto it, can be culled off screen.
   if (uTime < iG.x && !(flies() && uTime < iA.z)) {
-    vec4 cc = uVP * vec4(iA.xy + uShift, 0.0, 1.0);
+    vec4 cc = uVP * vec4(roomAt(vec3(iA.xy + uShift, 0.0)), 1.0);
     if (cc.w > 0.0) {
       float m = cc.w * 1.25 + 0.05;
       if (abs(cc.x) > m || abs(cc.y) > m) return true;
@@ -372,9 +425,16 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
       float arc = clamp(0.3 * dist, 0.012, 0.55) * (0.6 + 0.8 * h1) * uFly.x;
       off.xy = mix(src, iA.xy, e);
       off.z += arc * sin(3.14159265 * s);
-      // Set out from the height the stones rose to, and land at the height they settle from.
-      off.z += uFly.y * (1.0 - e) + uSettle.z * e;
+      // Set out from the height the stones rose to, or from the light's own, and land at the
+      // height they settle from. A stream out of the light swirls as it opens.
+      bool lit = iG.w < 100.0;
+      off.z += (lit ? iG.w : uFly.y) * (1.0 - e) + uSettle.z * e;
+      if (lit) {
+        vec2 dir = iA.xy - src;
+        off.xy += vec2(-dir.y, dir.x) * sin(3.14159265 * s) * (0.55 * (h3 - 0.35)) + dist * 0.12 * sin(6.2831853 * s) * vec2(cos(h2 * 6.2832), sin(h2 * 6.2832));
+      }
       R = rotAxis(vec3(0.0, 0.0, 1.0), iH.w * (1.0 - e)) * rotAxis(axis, spin * 2.4 * sin(3.14159265 * s) + resid * e) * R;
+      if (lit) R *= 0.08 + 0.92 * smoothstep(0.0, 0.3, s);
     } else {
       float s = clamp((uTime - (T - fall)) / fall, 0.0, 1.0);
       float u = 1.0 - s;
@@ -401,6 +461,17 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
     float up = risen(uRise, uSettle, uTime, seed);
     off.z += hovering(uRise, uSettle, uTime, seed);
     if (up > 0.0) R = rotAxis(axis, 0.42 * (h2 - 0.5) * up * (1.0 - smoothstep(iG.x - 0.12, iG.x, uTime))) * R;
+  } else if (uGather.w > 0.5) {
+    // Drawn back into the light: it works loose, hangs over its bed, and is then swept up in
+    // a whirl that tightens as it nears.
+    float s = clamp((uTime - iG.x) / max(exitDur(), 1e-3), 0.0, 1.0);
+    float e = s * s * s * (0.35 + 0.65 * s);
+    float loose = smoothstep(0.0, 0.45, s);
+    vec2 arm = (iA.xy - uGather.xy) * (1.0 - e);
+    float turn = (0.5 + 1.5 * h1) * s * s;
+    off.xy = uGather.xy + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * arm;
+    off.z = mix(off.z + (0.02 + 0.09 * h3) * loose, uGather.z, e) + uGather.z * h2 * h2 * 1.1 * sin(3.14159265 * e);
+    R = rotAxis(axis, (spin == 0.0 ? 1.2 : spin) * (0.7 * loose + 7.0 * s * s)) * R * (1.0 - 0.92 * smoothstep(0.8, 1.0, s));
   } else {
     float tt = uTime - iG.x;
     off.z += hovering(uRise, uSettle, iG.x, seed);
@@ -434,6 +505,10 @@ float stoneEmission(float flight) {
   float e = iF.x * on * fl;
   if (flight < 1.0) return mix(iI.w, e, smoothstep(0.1, 0.9, flight));
   if (!flies()) e *= smoothstep(iA.z - 0.04, iA.z + 0.4, uTime);
+  if (uGather.w > 0.5 && uTime > iG.x) {
+    float s = (uTime - iG.x) / max(exitDur(), 1e-3);
+    e = max(e, 0.55 * smoothstep(0.08, 0.5, s) + 2.0 * smoothstep(0.6, 1.0, s));
+  }
   return e;
 }
 `;
@@ -533,7 +608,7 @@ void main() {
   vD = vec4(flight < 1.0 ? mix(iI.rgb, iD.rgb, smoothstep(0.1, 0.9, flight)) : iD.rgb, iD.w);
   vX = vec4(iA.w, float(face), 1.0, stoneEmission(flight));
   vHalf = 250.0 * (length(c[0]) + length(c[1]) + length(c[2]) + length(c[3]));
-  gl_Position = uVP * vec4(wp, 1.0);
+  gl_Position = uVP * vec4(roomAt(wp), 1.0);
 }
 `;
 
@@ -541,6 +616,8 @@ const SHADOW_VS = `#version 300 es
 precision highp float;
 layout(location=0) in uint aID;
 ${STONE_POSE}
+// For a light near the wall: where it is over the flat wall, and 1; or 0 for the key light.
+uniform vec4 uThrow;
 void main() {
   fetchStone(aID >> 6u);
   int tv = int(aID & 63u);
@@ -558,7 +635,14 @@ void main() {
   // A stone the pointer lifts casts less shadow the higher it rises, and none once it is fully
   // up: its caster shrinks round its middle. So no shade gathers round the hand, and the bed
   // a stone leaves stays one plain colour.
-  gl_Position = uVP * vec4(R * vec3(c[tv & 3] * (1.0 - bare), z - 0.5 * iE.x) + off, 1.0);
+  // So does one that flies up to the light itself, whose shade would cover the wall.
+  float near = uThrow.w > 0.5 ? 1.0 - smoothstep(0.25, 0.7, off.z / uThrow.z) : 1.0;
+  vec3 wp = R * vec3(c[tv & 3] * (1.0 - bare) * near, z - 0.5 * iE.x) + off;
+  if (uThrow.w > 0.5) {
+    float h = clamp(wp.z, 0.0, 0.92 * uThrow.z);
+    wp = vec3(uThrow.xy + (wp.xy - uThrow.xy) * uThrow.z / (uThrow.z - h), h);
+  }
+  gl_Position = uVP * vec4(wp, 1.0);
 }
 `;
 
@@ -581,7 +665,7 @@ void main() {
   int mat = int(vD.w + 0.5);
   vec3 albedo = vD.rgb;
   vec3 N = normalize(vN);
-  vec3 V = normalize(uEye - vP);
+  vec3 V = normalize(wallward(vP, uEye - roomAt(vP)));
   vec2 q = vL.xy * 1000.0 + seed * 173.0;
   float fp = max(length(fwidth(vL.xy * 1000.0)), 1e-4);
   float rough = 0.24;
@@ -698,6 +782,13 @@ out vec4 o;
 void main() { o = vec4(1.0); }
 `;
 
+// The stone that owns a patch of mortar: its number's low bits in red and green, and its high
+// bits counted down from 255 in alpha. Red and green full with alpha full is an empty patch.
+const OWNER_GLSL = `
+const int EMPTY = 65535;
+int stoneOf(vec4 ow) { return int(ow.r * 255.0 + 0.5) + 256 * int(ow.g * 255.0 + 0.5) + 65536 * (255 - int(ow.a * 255.0 + 0.5)); }
+`;
+
 // Clears the depth wherever a picture set in front has a stone seated, with its mortar, so
 // that both, drawn next, stay in front of any stone flying past. Where its stone has not yet
 // landed, or has lifted off, whatever lies under it shows.
@@ -708,13 +799,14 @@ uniform float uTime;
 uniform highp sampler2D uInstB;
 uniform highp sampler2D uOwnB;
 uniform vec4 uPanelB;
+${OWNER_GLSL}
 out vec4 o;
 void main() {
   vec2 uv = vec2((vP.x - uPanelB.x) * 1000.0, (uPanelB.y - vP.y) * 1000.0) / uPanelB.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
   vec4 ow = texelFetch(uOwnB, ivec2(uv * vec2(textureSize(uOwnB, 0))), 0);
-  int id = int(ow.r * 255.0 + 0.5) + 256 * int(ow.g * 255.0 + 0.5);
-  if (id >= 65535) discard;
+  int id = stoneOf(ow);
+  if (id == EMPTY) discard;
   ivec2 at = ivec2((id % ${PER_ROW}) * ${TEXELS}, id / ${PER_ROW});
   float T = texelFetch(uInstB, at, 0).z, U = texelFetch(uInstB, at + ivec2(6, 0), 0).x;
   if (uTime < T || uTime >= U) discard;
@@ -723,7 +815,7 @@ void main() {
 }
 `;
 
-// The bed. One quad over the wall; per pixel it decides whose mortar it is: the
+// The bed. One quad over the wall (a grid, in a dome); per pixel it decides whose mortar it is: the
 // outgoing picture's while its stone is still seated there, the incoming one's after. A wall
 // of more than two pictures draws it again for each further pair, newest last, where that
 // pair has a stone or a seat, and once more for each picture set in front.
@@ -731,10 +823,22 @@ const BED_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 aP;
 uniform mat4 uVP;
+// In a dome the bed is a grid of uGrid squares a side over the wall in view, uSpan as x0, y0,
+// x1, y1, so that it bends with the wall.
+uniform int uGrid;
+uniform vec4 uSpan;
+${DOME_GLSL}
 out vec3 vP;
 void main() {
-  vP = vec3(aP, 0.0);
-  gl_Position = uVP * vec4(vP, 1.0);
+  vec2 p = aP;
+  if (uGrid > 0) {
+    int cell = gl_VertexID / 6, k = gl_VertexID % 6;
+    vec2 q = vec2(float(cell % uGrid), float(cell / uGrid));
+    q += vec2(k == 1 || k == 2 || k == 4 ? 1.0 : 0.0, k == 2 || k == 4 || k == 5 ? 1.0 : 0.0);
+    p = mix(uSpan.xy, uSpan.zw, q / float(uGrid));
+  }
+  vP = vec3(p, 0.0);
+  gl_Position = uVP * vec4(roomAt(vP), 1.0);
 }
 `;
 
@@ -765,6 +869,7 @@ uniform vec3 uGroutB;
 uniform vec2 uWetB;
 uniform vec3 uCoat;
 uniform vec3 uSinopia;
+${OWNER_GLSL}
 out vec4 o;
 ${GLSL_COMMON}
 ${RISE}
@@ -795,16 +900,16 @@ void layer(highp sampler2D inst, highp sampler2D own0, highp sampler2D own2, sam
   albedo = coat;
   ivec2 ip = ivec2(uv * vec2(textureSize(own0, 0)));
   vec4 ow = texelFetch(own0, ip, 0);
-  int id = int(ow.r * 255.0 + 0.5) + 256 * int(ow.g * 255.0 + 0.5);
+  int id = stoneOf(ow);
   float e = texture(own0, uv).b * 255.0 / 48.0;
   // A figure that arrives later owns this mortar from the moment it starts to land.
   vec4 ow2 = texelFetch(own2, min(ip, textureSize(own2, 0) - 1), 0);
-  int id2 = int(ow2.r * 255.0 + 0.5) + 256 * int(ow2.g * 255.0 + 0.5);
-  if (id2 < 65535 && uTime >= seatT(inst, id2) - 0.15) {
+  int id2 = stoneOf(ow2);
+  if (id2 != EMPTY && uTime >= seatT(inst, id2) - 0.15) {
     id = id2;
     e = texture(own2, uv).b * 255.0 / 48.0;
   }
-  if (id < 65535) {
+  if (id != EMPTY) {
     owned = true;
     float T = seatT(inst, id);
     float U = liftU(inst, id);
@@ -829,15 +934,17 @@ void layer(highp sampler2D inst, highp sampler2D own0, highp sampler2D own2, sam
     vec3 bed = mix(tint * 0.62, tint, dry);
     // Wherever a stone has come off its bed, lifted by the hand or by a flow, or gone, the bed
     // shows bare: the coat alone, one plain colour all over the wall, with no trace of the
-    // picture.
+    // picture; or, for a picture gone back into the light (rise.w), with its drawing.
     float bare = max(moved, set * smoothstep(U, U + 0.06, uTime));
-    albedo = mix(mix(coat, bed, wet), uCoat, bare);
+    albedo = mix(mix(coat, bed, wet), mix(uCoat, coat, rise.w), bare);
     ao = 1.0 - seated * (1.0 - moved) * 0.5 * exp(-e / 0.4);
     alive = uTime < U + 0.05;
   }
 }
 void main() {
-  vec3 V = normalize(uEye - vP);
+  // A dome's wall ends in a ring.
+  if (uDome.w > 0.0 && distance(vP.xy, uDome.xy) > uDome.w) discard;
+  vec3 V = normalize(wallward(vP, uEye - roomAt(vP)));
   vec3 albedo;
   float ao;
   float sheen;
@@ -856,7 +963,8 @@ void main() {
     bool owned2;
     bool spread2;
     layer(uInstA, uOwnA, uOwn2A, uSinA, uPanelA, uGroutA, uWetA, uRiseA, uSettleA, a2, ao2, sh2, alive2, owned2, spread2);
-    if (alive2) {
+    // The drawing of a picture gone back into the light shows until fresh lime covers it.
+    if (alive2 || (uRiseA.w > 0.5 && !(owned && spread))) {
       albedo = a2;
       ao = ao2;
       sheen = sh2;
@@ -1029,6 +1137,8 @@ uniform float uFade;
 uniform float uFrame;
 uniform float uAspect;
 uniform float uCA;
+uniform sampler2D uBloomT;
+uniform float uBloom;
 ${LENS_GLSL}
 out vec4 o;
 vec3 agxContrast(vec3 x) {
@@ -1075,12 +1185,79 @@ void main() {
   // ends no more than a wide one toward its sides.
   vec2 d = d0 * (uAspect >= 1.0 ? vec2(1.0, 1.0 / uAspect) : vec2(uAspect, 1.0)) * 1.9;
   float vig = 1.0 / (1.0 + dot(d, d) * 0.3);
+  // What the brightest stones spill over the lens.
+  if (uBloom > 0.0) c += texture(uBloomT, vUv).rgb * uBloom;
   c *= uExposure * vig * vig;
   c = agx(c) * uFade;
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uFrame * vec2(5.588238, 3.17), vec2(0.06711056, 0.00583715))));
   float n2 = fract(n * 7.13 + 0.37);
   c += (n + n2 - 1.0) / 255.0;
   o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+`;
+
+// Bloom: the frame's light above a threshold, halved step by step, and gathered back up.
+const BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uFloor;
+out vec4 o;
+void main() {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec3 s = texture(uSrc, vUv + (vec2(float(i & 1), float(i >> 1)) - 0.5) * 2.0 * uTexel).rgb;
+    float l = max(s.r, max(s.g, s.b));
+    // Weighed down by its own brightness, so a single glint does not flicker as a blot.
+    c += s * smoothstep(uFloor, uFloor * 3.0, l) / (1.0 + l * 0.12);
+  }
+  o = vec4(c * 0.25, 1.0);
+}
+`;
+const SPREAD_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uW;
+out vec4 o;
+void main() {
+  vec3 c = texture(uSrc, vUv).rgb * 4.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 d = vec2(float(i & 1), float(i >> 1)) * 2.0 - 1.0;
+    c += texture(uSrc, vUv + d * uTexel).rgb;
+    c += texture(uSrc, vUv + (i < 2 ? vec2(d.x, 0.0) : vec2(0.0, float(i) * 2.0 - 5.0)) * uTexel).rgb * 2.0;
+  }
+  o = vec4(c / 16.0 * uW, 1.0);
+}
+`;
+// A light one can see: a small bright heart in a soft glow, set in the room, behind whatever
+// stands in front of it.
+const GLOW_VS = `#version 300 es
+precision highp float;
+uniform mat4 uVP;
+uniform vec4 uAt;
+uniform vec2 uSize;
+out vec2 vQ;
+void main() {
+  vec2 q = vec2(gl_VertexID == 1 || gl_VertexID == 2 || gl_VertexID == 4 ? 1.0 : -1.0, gl_VertexID == 2 || gl_VertexID == 4 || gl_VertexID == 5 ? 1.0 : -1.0);
+  vQ = q;
+  vec4 c = uVP * vec4(uAt.xyz, 1.0);
+  gl_Position = vec4(c.xy + q * uAt.w * uSize, c.zw);
+}
+`;
+const GLOW_FS = `#version 300 es
+precision highp float;
+in vec2 vQ;
+uniform vec3 uTint;
+out vec4 o;
+void main() {
+  float r = length(vQ);
+  if (r > 1.0) discard;
+  float edge = 1.0 - smoothstep(0.55, 1.0, r);
+  float heart = exp(-r * r * 900.0) * 14.0 + exp(-r * r * 120.0) * 1.6 + 0.018 / (r * r + 0.012) * edge * 0.35;
+  o = vec4(uTint * heart * edge, 0.0);
 }
 `;
 
@@ -1148,6 +1325,13 @@ function programsFor(gl) {
   // A lost context takes its programs with it, and compiles them again once it is restored.
   gl.canvas.addEventListener("webglcontextlost", () => compiled.delete(gl), { once: true });
   return programs;
+}
+
+// The programs only some films need are compiled the first time one is drawn.
+const EXTRAS = { brightProg: [QUAD_VS, BRIGHT_FS], spreadProg: [QUAD_VS, SPREAD_FS], glowProg: [GLOW_VS, GLOW_FS] };
+function extra(gl, name) {
+  const programs = programsFor(gl);
+  return (programs[name] ??= program(gl, ...EXTRAS[name]));
 }
 
 // How a layer's stones are listed for drawing. A tall picture that asks for rows
@@ -1337,7 +1521,8 @@ export function createRenderer(gl, opts) {
     }
     const SH = opts.shadowSize || 4096;
     const keySh = depthTarget(SH);
-    let frontSh = null;
+    let frontSh = null, castSh = null;
+    let blooms = null;
 
     function colorTarget(w, h, withDepth, attachments) {
       const fb = own("Framebuffer", gl.createFramebuffer());
@@ -1380,12 +1565,15 @@ export function createRenderer(gl, opts) {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(12), gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    // The bed of a dome is a grid numbered by its vertices, with nothing to read.
+    const gridVao = own("VertexArray", gl.createVertexArray());
     gl.bindVertexArray(null);
 
     function setLights(prog, L) {
       const u = prog.u;
       const r = L.rig;
       gl.uniform3fv(u.uEye, L.eye);
+      gl.uniform4fv(u.uDome, bent);
       gl.uniform3fv(u.uKeyDir, r.keyDir);
       gl.uniform3fv(u.uKeyCol, r.keyCol);
       gl.uniform3fv(u.uFillDir, r.fillDir);
@@ -1410,12 +1598,33 @@ export function createRenderer(gl, opts) {
       gl.activeTexture(gl.TEXTURE5);
       gl.bindTexture(gl.TEXTURE_2D, keySh.t);
       gl.uniform1i(u.uKeySh, 5);
+      // The shadows of the light near the wall, if one throws any.
+      const cast = L.cast;
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, (cast ? castSh : keySh).t);
+      gl.uniform1i(u.uCastSh, 6);
+      gl.uniform4fv(u.uCast, cast ? [...cast.at, 1] : [0, 0, 1, 0]);
+      gl.uniform4fv(u.uCastM, cast ? cast.map : [0, 0, 1, 1]);
+      gl.uniform3fv(u.uCastTx, cast ? [1.1 / SH, cast.lift, cast.top] : [0, 0, 1]);
     }
 
     // Footprint of the view on the wall, padded.
-    function footprint(view, proj) {
+    function footprint(view, proj, eye) {
       const inv = invert(mat4Mul(proj, view));
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      if (dome) {
+        // The view of a dome is found ray by ray, and goes no further than the pictures on it.
+        for (let j = 0; j <= 12; j++) {
+          for (let i = 0; i <= 20; i++) {
+            const q = xform(inv, [i / 10 - 1, j / 6 - 1, 1]);
+            const p = wallAt(dome, meets(dome, eye, v3norm([q[0] / q[3] - eye[0], q[1] / q[3] - eye[1], q[2] / q[3] - eye[2]])));
+            x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
+            y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
+          }
+        }
+        const pad = 0.08 * Math.max(x1 - x0, y1 - y0) + 0.004;
+        return [Math.max(x0 - pad, wall[0]), Math.min(x1 + pad, wall[1]), Math.max(y0 - pad, wall[2]), Math.min(y1 + pad, wall[3])];
+      }
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
         const a = xform(inv, [x, y, -1]);
         const b = xform(inv, [x, y, 1]);
@@ -1434,14 +1643,22 @@ export function createRenderer(gl, opts) {
 
     function camMatrices(t, jitter) {
       const cam = opts.timeline.cameraAt(t);
-      const near = Math.max(0.004, cam.dist * 0.04);
-      const far = Math.min(8.0, cam.dist * 4 + 0.5);
+      const near = cam.near ?? Math.max(0.004, cam.dist * 0.04);
+      const far = cam.far ?? Math.min(8.0, cam.dist * 4 + 0.5);
       const view = lookAt(cam.eye, cam.target, cam.up);
-      const proj = perspective(opts.FOVY, W / H, near, far);
+      const proj = perspective(cam.fovy ?? opts.FOVY, W / H, near, far);
       proj[8] += (jitter[0] * 2) / W;
       proj[9] += (jitter[1] * 2) / H;
       return { cam, near, far, view, proj, vp: mat4Mul(proj, view) };
     }
+
+    // The dome the wall is bent into, if it is, as its crown and radius, and the stretch of the
+    // flat wall its pictures cover.
+    const dome = opts.timeline.dome || null;
+    // The last number is how far the wall reaches from the crown, or 0 for a flat one.
+    const bent = dome ? [dome.x, dome.y, dome.R, 1] : [0, 0, 1, 0];
+    let wall = [-1e9, 1e9, -1e9, 1e9];
+    const GRID = 160;
 
     const noTrail = new Float32Array(TRAIL * 4);
     // The insets of the pictures in the frame being drawn, and the pointer as the stones read
@@ -1468,6 +1685,9 @@ export function createRenderer(gl, opts) {
     function drawStones(prog, layer, geo, vp, t, fp, slope = 0) {
       gl.useProgram(prog.p);
       gl.uniformMatrix4fv(prog.u.uVP, false, vp);
+      // The key light's shadows are thrown on the flat wall.
+      gl.uniform4fv(prog.u.uDome, prog === shadowProg ? [0, 0, 1, 0] : bent);
+      if (prog === shadowProg) gl.uniform4fv(prog.u.uThrow, thrower);
       gl.uniform1f(prog.u.uTime, t);
       setPointer(prog.u, t);
       gl.activeTexture(gl.TEXTURE7);
@@ -1478,6 +1698,7 @@ export function createRenderer(gl, opts) {
       gl.uniform1f(prog.u.uFlicker, layer.flicker || 0);
       gl.uniform4fv(prog.u.uRise, layer.rise || NO_RISE);
       gl.uniform4fv(prog.u.uSettle, layer.settle || NO_RISE);
+      gl.uniform4fv(prog.u.uGather, layer.gather || NO_RISE);
       gl.uniform2fv(prog.u.uFly, layer.fly || NO_FLY);
       gl.uniform2fv(prog.u.uShift, shiftAt(layer, t));
       gl.bindVertexArray(geo.vao);
@@ -1501,25 +1722,30 @@ export function createRenderer(gl, opts) {
       }
     }
 
+    let thrower = [0, 0, 0, 0];
     function lightsAt(t, layers) {
       const C = camMatrices(t, [0, 0]);
-      const fp = footprint(C.view, C.proj);
+      if (dome) wall = layers.reduce((w, l) => [Math.min(w[0], l.world[0]), Math.max(w[1], l.world[0] + l.W / 1000), Math.min(w[2], l.world[1] - l.H / 1000), Math.max(w[3], l.world[1])], [1e9, -1e9, 1e9, -1e9]);
+      if (dome) bent[3] = Math.max(1e-3, Math.min(dome.x - wall[0], wall[1] - dome.x, dome.y - wall[2], wall[3] - dome.y));
+      const fp = footprint(C.view, C.proj, C.cam.eye);
       const rig = opts.timeline.rigAt(t);
       const cx = (fp[0] + fp[1]) / 2;
       const cy = (fp[2] + fp[3]) / 2;
       const kd = rig.keyDir;
       const keyView = lookAt([cx + kd[0], cy + kd[1], kd[2]], [cx, cy, 0], [0, 0, 1]);
-      let lx0 = 1e9, lx1 = -1e9, ly0 = 1e9, ly1 = -1e9;
+      let lx0 = 1e9, lx1 = -1e9, ly0 = 1e9, ly1 = -1e9, lz0 = 1e9, lz1 = -1e9;
       for (const x of [fp[0], fp[1]]) {
         for (const y of [fp[2], fp[3]]) {
           for (const z of [0, 0.05]) {
             const p = xform(keyView, [x, y, z]);
             lx0 = Math.min(lx0, p[0]); lx1 = Math.max(lx1, p[0]);
             ly0 = Math.min(ly0, p[1]); ly1 = Math.max(ly1, p[1]);
+            lz0 = Math.min(lz0, -p[2]); lz1 = Math.max(lz1, -p[2]);
           }
         }
       }
-      const keyM = mat4Mul(ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
+      // Over the wide stretches of a dome the light starts further off, to clear every stone.
+      const keyM = mat4Mul(dome ? ortho(lx0, lx1, ly0, ly1, lz0 - 1, lz1 + 0.1) : ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
       const L = { eye: C.cam.eye, rig, keyM, keyR: 0.8 / SH, spin: 0, footprint: fp, lamp: opts.lampAt?.() || null };
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
@@ -1541,6 +1767,19 @@ export function createRenderer(gl, opts) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         for (const layer of front) drawStones(shadowProg, layer, layer.gpu.casters, keyM, t, fp, slope);
       }
+      const lead = rig.points?.[0];
+      if (lead?.casts && lead.power > 0) {
+        castSh ??= depthTarget(SH);
+        const at = dome ? wallAt(dome, lead.pos) : lead.pos;
+        const top = Math.min(0.9, 0.92 * at[2]), w = fp[1] - fp[0], h = fp[3] - fp[2];
+        const m = new Float32Array([2 / w, 0, 0, 0, 0, 2 / h, 0, 0, 0, 0, -2 / top, 0, -(fp[0] + fp[1]) / w, -(fp[2] + fp[3]) / h, 1, 1]);
+        L.cast = { at, map: [fp[0], fp[2], 1 / w, 1 / h], top, lift: Math.max(0.00035, (0.6 * Math.max(w, h)) / SH) };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, castSh.fb);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        thrower = [...at, 1];
+        for (const layer of layers) drawStones(shadowProg, layer, layer.gpu.casters, m, t, fp, 1);
+        thrower = [0, 0, 0, 0];
+      }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       return L;
     }
@@ -1560,7 +1799,7 @@ export function createRenderer(gl, opts) {
       gl.uniform4f(u["uPanel" + suffix], layer.world[0] + slid[0], layer.world[1] + slid[1], layer.W, layer.H);
       gl.uniform3fv(u["uGrout" + suffix], layer.grout);
       gl.uniform2fv(u["uWet" + suffix], layer.wet);
-      if (u["uRise" + suffix]) gl.uniform4fv(u["uRise" + suffix], layer.rise || NO_RISE);
+      if (u["uRise" + suffix]) gl.uniform4fv(u["uRise" + suffix], layer.rise || (layer.gather ? DRAWN : NO_RISE));
       if (u["uSettle" + suffix]) gl.uniform4fv(u["uSettle" + suffix], layer.settle || NO_RISE);
     }
 
@@ -1586,6 +1825,12 @@ export function createRenderer(gl, opts) {
       gl.bindBuffer(gl.ARRAY_BUFFER, bedBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array([fp[0], fp[2], fp[1], fp[2], fp[1], fp[3], fp[0], fp[2], fp[1], fp[3], fp[0], fp[3]]));
       // A picture set in front stays in front of every stone that flies past it.
+      const drawBed = () => dome ? gl.drawArrays(gl.TRIANGLES, 0, GRID * GRID * 6) : gl.drawArrays(gl.TRIANGLES, 0, 6);
+      const setSpan = (prog) => {
+        gl.uniform1i(prog.u.uGrid, dome ? GRID : 0);
+        gl.uniform4f(prog.u.uSpan, fp[0], fp[2], fp[1], fp[3]);
+        gl.uniform4fv(prog.u.uDome, bent);
+      };
       const front = layers.filter((layer) => layer.scene.front);
       if (front.length) {
         gl.disable(gl.CULL_FACE);
@@ -1594,10 +1839,11 @@ export function createRenderer(gl, opts) {
         gl.useProgram(clearProg.p);
         gl.uniformMatrix4fv(clearProg.u.uVP, false, C.vp);
         gl.uniform1f(clearProg.u.uTime, t);
-        gl.bindVertexArray(bedVao);
+        setSpan(clearProg);
+        gl.bindVertexArray(dome ? gridVao : bedVao);
         for (const layer of front) {
           setBed(clearProg.u, "B", layer, 8, t);
-          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          drawBed();
         }
         gl.colorMask(true, true, true, true);
         gl.depthFunc(gl.LEQUAL);
@@ -1617,7 +1863,8 @@ export function createRenderer(gl, opts) {
       setPointer(u, t);
       gl.uniform3fv(u.uCoat, opts.coat);
       gl.uniform3fv(u.uSinopia, opts.sinopia);
-      gl.bindVertexArray(bedVao);
+      setSpan(bedProg);
+      gl.bindVertexArray(dome ? gridVao : bedVao);
       // The pictures in pairs, the newest two last, and then each picture set in front on its
       // own, shaded only by its own stones.
       const back = layers.filter((layer) => !layer.scene.front), pairs = [];
@@ -1635,10 +1882,30 @@ export function createRenderer(gl, opts) {
         gl.uniform1i(u.uFront, inFront ? 1 : 0);
         gl.activeTexture(gl.TEXTURE5);
         gl.bindTexture(gl.TEXTURE_2D, inFront ? frontSh.t : keySh.t);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        drawBed();
       });
+      // The lights that can be seen, over the stones and the bed.
+      const seen = (L.rig.points || []).filter((p) => p.glow > 0 && p.power > 0);
+      if (seen.length) {
+        const prog = extra(gl, "glowProg"), rig = opts.timeline.rigAt(t), f = 1 / Math.tan((C.cam.fovy ?? opts.FOVY) / 2);
+        gl.useProgram(prog.p);
+        gl.uniformMatrix4fv(prog.u.uVP, false, C.vp);
+        gl.uniform2f(prog.u.uSize, f * H / W, f);
+        gl.bindVertexArray(gridVao);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.depthMask(false);
+        rig.points.forEach((p) => {
+          if (!(p.glow > 0 && p.power > 0)) return;
+          gl.uniform4f(prog.u.uAt, ...p.pos, p.glow);
+          gl.uniform3fv(prog.u.uTint, p.color.map((v) => v * p.shine));
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+        });
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
       if (lensOut) {
-        const fpx = (H / 2) / Math.tan(opts.FOVY / 2);
+        const fpx = (H / 2) / Math.tan((C.cam.fovy ?? opts.FOVY) / 2);
         lensOut.near = C.near;
         lensOut.far = C.far;
         lensOut.focus = C.cam.focus || C.cam.dist;
@@ -1713,9 +1980,32 @@ export function createRenderer(gl, opts) {
         gl.uniform1f(blurProg.u.uMaxR, 30 * W / 1920);
         quad(blurProg);
       }
+      if (look.bloom > 0) {
+        const bright = extra(gl, "brightProg"), spread = extra(gl, "spreadProg");
+        blooms ??= Array.from({ length: 6 }, (_, i) => colorTarget(Math.max(2, W >> (i + 1)), Math.max(2, H >> (i + 1)), false));
+        const pass = (prog, from, to, w) => {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb);
+          gl.viewport(0, 0, to.w, to.h);
+          gl.useProgram(prog.p);
+          bindTex(0, from.t, prog.u.uSrc);
+          gl.uniform2f(prog.u.uTexel, 1 / from.w, 1 / from.h);
+          if (prog === bright) gl.uniform1f(prog.u.uFloor, w);
+          else gl.uniform1f(prog.u.uW, w);
+          quad(prog);
+        };
+        gl.disable(gl.BLEND);
+        pass(bright, acc, blooms[0], look.bloomFloor);
+        for (let i = 1; i < blooms.length; i++) pass(spread, blooms[i - 1], blooms[i], 1);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        for (let i = blooms.length - 1; i > 0; i--) pass(spread, blooms[i], blooms[i - 1], 0.85);
+        gl.disable(gl.BLEND);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, W, H);
       gl.useProgram(finalProg.p);
+      bindTex(4, look.bloom > 0 ? blooms[0].t : acc.t, finalProg.u.uBloomT);
+      gl.uniform1f(finalProg.u.uBloom, look.bloom > 0 ? look.bloom / 6 : 0);
       bindTex(0, acc.t, finalProg.u.uAcc);
       bindTex(1, blurred.ts[0], finalProg.u.uFar);
       bindTex(2, blurred.ts[1], finalProg.u.uNear);

@@ -1,3 +1,4 @@
+import { wallAt } from "./dome.js";
 import { loadFilm, makeTimeline, unpackFilm, FOVY } from './timeline.js';
 import { createRenderer, TRAIL, TRAIL_STEP } from './renderer.js';
 import { imageToPicture } from './image.js';
@@ -185,6 +186,7 @@ export async function createMosaic(canvas, options = {}) {
     },
     // The lens's colour fringes can be turned off, for a flat plaque the lens looks straight at.
     lookAt(t) { const l = base.lookAt(t); return { ...l, exposure: l.exposure * Math.pow(2, view.light), ...(options.fringes === false && { ca: 0 }) }; },
+    get dome() { return base.dome; },
     rigAt: t => base.rigAt(t),
     layersAt: t => base.layersAt(t),
     ownerAt: t => base.ownerAt(t)
@@ -341,6 +343,11 @@ export async function createMosaic(canvas, options = {}) {
     const aspect = width / height;
     return scoreLandings(film.layers, { from, to, seed: film.table.seed ?? 0, viewAt: t => {
       const c = framed(base.cameraAt(t), t), w = c.w / 1000;
+      if (base.dome) {
+        // In a dome, the stretch of flat wall that the camera sees round the point it looks at.
+        const [x, y] = wallAt(base.dome, c.target), k = 1 + ((x - base.dome.x) ** 2 + (y - base.dome.y) ** 2) / (4 * base.dome.R ** 2);
+        return { x, y, w: w * k, h: w * k };
+      }
       return { x: c.target[0], y: c.target[1], w, h: w / aspect };
     } });
   }

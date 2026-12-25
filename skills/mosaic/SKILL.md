@@ -49,7 +49,7 @@ Do not assume one genre, franchise, aspect ratio, or duration from the example.
 Read [rendering.md](references/rendering.md) before capture, installation, or troubleshooting.
 Preserve meaningful source files and the export receipt alongside the final artwork.
 Use explicit time and seed for exports; export pointer input only through an explicit recorded trace.
-The 65,535-stone limit applies per scene layer; enlarge stones or simplify distant regions if exceeded.
+The 400,000-stone limit applies per scene layer; enlarge stones or simplify distant regions if exceeded.
 Keep region labels within 254 authored regions plus the empty label.
 
 Preview and export share the engine, so do not replace it with a CSS grid or a flat image filter when a command fails.

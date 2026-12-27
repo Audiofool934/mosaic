@@ -33,18 +33,23 @@ export function readWav(data) {
 // A track of any format ffmpeg reads, as `channels` channels at `rate` samples a second.
 export async function decodeTrack(file, { rate = 48000, channels = 2, signal } = {}) {
   const process = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-vn', '-f', 'f32le', '-ac', String(channels), '-ar', String(rate), 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'], signal });
-  const chunks = [];
+  // The samples are sorted into their channels as they arrive, so that a long track is never
+  // held twice over.
+  let out = Array.from({ length: channels }, () => new Float32Array(rate * 60)), n = 0, rest = Buffer.alloc(0);
   let stderr = '';
-  process.stdout.on('data', (chunk) => chunks.push(chunk));
+  process.stdout.on('data', (chunk) => {
+    const bytes = rest.length ? Buffer.concat([rest, chunk]) : chunk, more = Math.floor(bytes.length / (4 * channels));
+    if (n + more > out[0].length) out = out.map((c) => { const wider = new Float32Array(Math.max(n + more, c.length * 2)); wider.set(c); return wider; });
+    for (let i = 0; i < more; i++) for (let c = 0; c < channels; c++) out[c][n + i] = bytes.readFloatLE((i * channels + c) * 4);
+    n += more;
+    rest = Buffer.from(bytes.subarray(more * 4 * channels));
+  });
   process.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-4000); });
   await new Promise((resolve, reject) => {
     process.once('error', (error) => reject(error.code === 'ENOENT' ? new Error('Reading this track needs ffmpeg on PATH; a WAV file needs none.') : error));
     process.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg could not read the track: ${stderr.trim() || 'exit ' + code}`))));
   });
-  const bytes = Buffer.concat(chunks), n = Math.floor(bytes.length / (4 * channels));
-  const out = Array.from({ length: channels }, () => new Float32Array(n));
-  for (let i = 0; i < n; i++) for (let c = 0; c < channels; c++) out[c][i] = bytes.readFloatLE((i * channels + c) * 4);
-  return { rate, channels: out };
+  return { rate, channels: out.map((c) => c.subarray(0, n)) };
 }
 
 // A track as one channel, for listening to: a WAV file as it is, anything else through ffmpeg.

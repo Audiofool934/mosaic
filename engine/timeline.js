@@ -8,13 +8,15 @@ import { direct, subjectsOf, tour } from "./director.js";
 import { domeCamera, domeOf, placeIn, wallAt } from "./dome.js";
 import { loadPicture } from "./picture.js";
 import { tessellate } from "./tessellate.js";
-import { FLAG_STILL, FLAG_TYPE, drawLists, lightDir } from "./renderer.js";
+import { FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
 import { clamp, clamp01, edt, fbm, hash, hexRgb, lerp, monotone, noise1, smoothstep, strSeed, toLinear } from "./util.js";
 
 export const FOVY = (24 * Math.PI) / 180;
 
 const MAT = { GOLD: 1, SILVER: 2, MARBLE: 3, BASALT: 4, LIMESTONE: 6, TERRACOTTA: 7 };
 const NEVER = 1e6;
+// The floats of one stone, as the renderer reads them.
+const STRIDE = TEXELS * 4;
 const MOST = 400000;
 
 function linHex(hex) {
@@ -280,7 +282,7 @@ function toWorld(layer, x, y) {
 function buildInstances(layer, aspect) {
   const tiles = layer.tiles;
   const n = tiles.length;
-  const data = new Float32Array(n * 40);
+  const data = new Float32Array(n * STRIDE);
   for (let i = 0; i < n; i++) {
     const t = tiles[i];
     const c = Math.cos(t.ang);
@@ -315,7 +317,7 @@ function buildInstances(layer, aspect) {
     const sLin = t.srcLin || lin;
     const flags = t.flags || 0;
     const exitDur = clamp(t.exitDur === undefined ? 0.45 : t.exitDur, 0, 9.99);
-    const o = i * 40;
+    const o = i * STRIDE;
     data.set([X, Y, t.T, t.seed], o);
     data.set([pts[0][0], pts[0][1], pts[1][0], pts[1][1]], o + 4);
     data.set([pts[2][0], pts[2][1], pts[3][0], pts[3][1]], o + 8);
@@ -491,6 +493,19 @@ function bedData(layer) {
 // Loading a film.
 // ---------------------------------------------------------------------------
 
+// The places in a film's list of the scenes that a stretch of it, in seconds, is built from:
+// those that touch it, and the one each flow comes from.
+export function scenesFor(scenes, from, to) {
+  const want = new Set();
+  scenes.forEach((s, i) => {
+    if (s.end >= from - 0.1 && s.start <= to + 0.1) {
+      want.add(i);
+      if (s.in && s.in.type === "flow" && i > 0) want.add(i - 1);
+    }
+  });
+  return want;
+}
+
 export async function loadFilm(source, opts = {}) {
   const { table, baseURL } = await readProject(source, opts.baseURL);
   const fps = table.fps[0] / table.fps[1];
@@ -500,15 +515,8 @@ export async function loadFilm(source, opts = {}) {
   const t1 = opts.to === undefined ? table.frames / fps : opts.to / fps;
   const log = opts.log || (() => {});
 
-  // Which scenes to build: those that touch the range, and the one a flow comes from.
   const scenes = table.scenes.map((s, i) => Object.assign({}, s, { index: i }));
-  const want = new Set();
-  scenes.forEach((s, i) => {
-    if (s.end >= t0 - 0.1 && s.start <= t1 + 0.1) {
-      want.add(i);
-      if (s.in && s.in.type === "flow" && i > 0) want.add(i - 1);
-    }
-  });
+  const want = scenesFor(scenes, t0, t1);
 
   for (const s of scenes) {
     film.scenes.push(s);

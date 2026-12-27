@@ -66,6 +66,17 @@ In the studio, turn on **Hear the stones** and play a film to hear the same land
 Without `--to`, `render` draws every frame of the project.
 Without a GPU, capture uses software WebGL and takes seconds per frame, so try a short range and a smaller width before a full film.
 
+Look a film over before you render it, and draw a long one in pieces:
+
+```bash
+node tools/cli.mjs review ./my-film/project.json --out ./my-film/output/review.jpg
+node tools/cli.mjs render ./my-film/project.json --sound --pieces ./my-film/output/pieces --workers 2 --out ./my-film/output/film.mp4
+```
+
+`review` draws small frames through the whole film and reports, with their times, light that burns out the picture, sudden jumps in light, and stretches of black; it lays the film out on one sheet.
+With `--pieces`, a render that stops goes on from the pieces it has finished when you run the same command again, and after a change only the pieces it touches are drawn.
+Each run writes a new film, so give `--out` a new name.
+
 Lay an image of your own as a project, then capture it the same way:
 
 ```bash

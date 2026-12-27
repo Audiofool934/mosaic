@@ -36,7 +36,12 @@ Preview uses fewer samples for responsiveness; four temporal samples are a usefu
 Output height follows the manifest aspect ratio.
 Use the actual tool help if a flag or command is unclear.
 
-Exports are fresh renders, so changed source cannot silently reuse old frame segments.
+Before a full render, run `review <project.json> --out <sheet.jpg>` and look at the sheet: it reports frames that are too bright, sudden jumps in light, and black stretches, each with its time.
+Some of them may be meant, such as a fade to black at the end; fix the others before rendering.
+For a film longer than a minute or two, add `--pieces <directory>` to `render`: it draws the film in pieces of 20 seconds and joins them, and the same command run again after a stop or a change draws only the pieces that are missing or no longer match their sources.
+Give `--out` a new name for each run, since exports never overwrite, and keep the pieces directory under the project's `output/`.
+`--workers 2` draws two pieces at a time; whether that is faster depends on the GPU.
+Without `--pieces`, every export is a fresh render.
 Keep receipts for frame range, dimensions, settings, seed, and source identity.
 The engine's arbitrary-time poses make out-of-order seeking possible.
 Same-browser/GPU repeated renders can be compared exactly, while different drivers can differ in rasterization and floating-point results.

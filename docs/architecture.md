@@ -273,11 +273,26 @@ Different drivers can differ in rasterization and floating-point rounding, so a 
 
 ## Tools and skill
 
-`tools/cli.mjs` exposes `init`, `import`, `inspect`, `preview`, `still`, and `render`.
+`tools/cli.mjs` exposes `init`, `import`, `music`, `inspect`, `preview`, `review`, `still`, and `render`.
 Initialization creates a project manifest and editable scene source.
 Import copies an image into a new project with `examples/photo/photo.js`, a picture function that analyses it in the browser, and sets the manifest's band to the image's upright shape, read from its header.
 Preview serves the project to a browser, while capture evaluates the same engine at explicit times.
 MP4 encoding uses a separately installed FFmpeg executable.
+
+`render --pieces <directory>` draws a long film in pieces of `--piece` seconds (20), `--workers` of them at a time (1), and joins them without encoding them again.
+Each piece loads only the scenes it shows, so a film of many scenes never has to fit in a page at once.
+A piece is kept for the next run only while everything it was drawn from is unchanged: the engine and the capture tools, the size and samples, the film's own look and onsets, the scenes it is built from and the one after them, and the hash of every project file its page asked for.
+The page's own requests give that list of files, so a change to one picture's module draws again only the pieces that show it, and a change to a module they all share draws them all.
+Each piece is checked against its receipt before it is kept, so a damaged one is drawn again.
+The pieces are silent; their receipts hold the landings heard in them, and the sound is mixed once over the whole film, so it has no seams and is the same as in a render without pieces.
+The browser's version is not part of the check, so empty the directory after changing browser or graphics driver.
+The directory needs about as much space as the film, and can be deleted once the film is done.
+
+`review` draws a frame every `--every` seconds (0.25) at 320 pixels wide with one sample, and measures its light.
+It reports frames with a fifth of the picture all but white or a mean light above three quarters, stretches of black of half a second or more, and changes of a twenty-fifth or more of the full range of light from one frame to the next.
+Where two of its frames differ in light it halves the frames between them towards the larger change, so a jump is told from a fade and named to the frame.
+A flash that comes and goes wholly between two of its frames is missed; a smaller `--every` finds it.
+It judges light alone, and what it reports may be meant.
 
 The source skill lives in `skills/mosaic/`.
 Its wrapper first checks for `assets/runtime/tools/cli.mjs` inside an installed bundle, then falls back to the checkout while developing the skill.

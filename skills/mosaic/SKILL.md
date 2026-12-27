@@ -45,6 +45,7 @@ Do not assume one genre, franchise, aspect ratio, or duration from the example.
 2. Run `inspect <project.json>` for the manifest, then `preview <project.json>` for the actual artwork.
 3. Export a still with `still <project.json> --time 2 --width 1920 --samples 4 --out <output.png>`.
 4. Inspect the rendered image, adjust the scene where needed, and use `render` only when a movie is requested.
+5. For a movie, run `review <project.json> --out <sheet.jpg>` first and fix what it finds, and render a long one with `--pieces <directory>` so that it can stop and go on.
 
 Read [rendering.md](references/rendering.md) before capture, installation, or troubleshooting.
 Preserve meaningful source files and the export receipt alongside the final artwork.

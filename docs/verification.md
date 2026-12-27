@@ -5,9 +5,9 @@ They describe the 0.1.0 local release candidate; other platforms have not been v
 
 ## Automated checks
 
-`npm test` passes 83 tests covering manifest validation, image analysis, distance transforms, command input, project generation and image import, the page-wall example, a film's score and its mix, a track's onsets and the stones laid on them, a dome's map and its camera, local preview isolation, and distribution integrity.
-`npm run check` checks the syntax of all 73 JavaScript modules.
-These two counts were last taken on 24 December 2026 on macOS with Node 24.
+`npm test` passes 88 tests covering manifest validation, image analysis, distance transforms, command input, project generation and image import, the page-wall example, a film's score and its mix, a track's onsets and the stones laid on them, a dome's map and its camera, local preview isolation, and distribution integrity.
+`npm run check` checks the syntax of all 76 JavaScript modules.
+These two counts were last taken on 27 December 2026 on Linux with Node 22.
 `npm run test:browser` passes seven GPU lifecycle and rendering checks using Chromium 153 with ANGLE Metal and 9,340 stones at 640 by 360 pixels.
 
 - Seeking frames in different orders produces identical pixels.
@@ -90,6 +90,23 @@ A frame with the stones flying out of the light, and one with them going back to
 Four flat examples, `nocturne`, `inscription`, `materials` and `vine`, were compared with the engine before the dome, one frame each at 960 pixels wide.
 Between 23 and 54 pixels of each frame differed, by at most 4 levels of 255.
 The dome's map, its camera and its manifest are covered by the automated tests, but `npm run test:browser` draws no dome.
+
+## Long films in pieces, and the review
+
+These results were observed on 27 December 2026 on Linux with Chromium and SwiftShader software rendering; neither command has been run on a GPU yet.
+
+A ten-second film of four scenes, each flowing into the next, was rendered whole and in five pieces by three workers.
+Eight frames, taken on both sides of the joins, had the same pixels in a piece as in the whole film, and the mixed sound had the same hash.
+The joined film had all 300 frames, evenly spaced.
+Run again, it kept all five pieces and wrote the same file; after one picture's module changed it drew the two pieces that show it, and after a piece was cut short it drew that piece again.
+A run stopped after its first piece went on from there.
+Seven frames of `film.json`, `laid.json`, and `directed.json`, and their scores, are the same as before the change.
+
+The sound of a film of 43 minutes and 32 seconds was mixed with its track in 32 seconds, with 2.5 GB of memory at most, and the track's onsets were found in 44 seconds.
+
+The review was tried on two short stretches of a film of 79 scenes, as it was before two faults in its light were corrected by hand and as it was after.
+Before, it named a drop in light to the frame and a burst that burnt out the picture for two seconds; after, neither was reported.
+The burst's own sudden start, which is meant, was reported both times.
 
 ## Agent portability
 

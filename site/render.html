@@ -6,7 +6,7 @@ import { createMosaic } from '/engine/runtime.js';
 const params = new URLSearchParams(location.search);
 window.ready = (async () => {
   const canvas = document.querySelector('canvas');
-  const options = { project: params.get('project'), width: Number(params.get('width')), height: Number(params.get('height')), samples: Number(params.get('samples')), shadowSize: 4096, interactive: false };
+  const options = { project: params.get('project'), width: Number(params.get('width')), height: Number(params.get('height')), samples: Number(params.get('samples')), shadowSize: Number(params.get('shadow')) || 4096, interactive: false };
   if (params.has('from')) options.from = Number(params.get('from'));
   if (params.has('to')) options.to = Number(params.get('to'));
   const mosaic = await createMosaic(canvas, options);

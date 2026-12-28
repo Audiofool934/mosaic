@@ -116,6 +116,18 @@ export async function loadPicture(source, baseURL = globalThis.location?.href) {
     }
     pic.arrivals.push(Object.assign({}, a, { label: r.label, color: r.color, crop }));
   }
+  // Planes stand off the wall, each at its own depth in millimetres, with the picture whole
+  // behind them. Each is drawn on the panel where it is to be seen from the camera's first key.
+  pic.planes = [];
+  for (const a of mod.planes || []) {
+    if (!a.name || !Number.isFinite(a.depth) || a.depth <= 0 || typeof a.draw !== "function") throw new Error(`${path}: a plane needs a name, a depth above 0 in millimetres, and a draw function.`);
+    const draw = (g, mode) => a.draw(g, mode, helpers(g, mode, pic));
+    const box = probeBounds(pic, draw, a.pad || 30);
+    if (!box) continue;
+    const crop = { GW: box.gw, GH: box.gh, W: box.gw / res, H: box.gh / res, ox: box.x0 / res, oy: box.y0 / res, px: box.x0, py: box.y0, res, regions, REG };
+    const r = paintRasters(crop, new Uint8Array(box.gw * box.gh), new Uint8ClampedArray(box.gw * box.gh * 4), draw);
+    pic.planes.push({ name: a.name, depth: a.depth, shade: a.shade !== false, label: r.label, color: r.color, crop });
+  }
   if (regions.length > 255) throw new Error(`${path}: ${regions.length} regions, at most 255`);
   return pic;
 }

@@ -33,3 +33,13 @@ test('the corners of a piece run counter-clockwise with y up, along its own axis
   assert.ok(Math.abs(area - 0.05 * 0.01) < 1e-12);
   assert.ok(Math.abs(Math.atan2(c[1][1] - c[0][1], c[1][0] - c[0][0]) + 0.7) < 1e-12);
 });
+
+test('a camera goes round the picture by its orbit, and focuses off the wall', async () => {
+  const { makeTimeline } = await import('../engine/timeline.js');
+  const cam = (orbit, focus) => ({ X: () => 0, Y: () => 0, W: () => 1000, tilt: () => 0, yaw: () => 0, roll: () => 0, orbit: () => orbit, focus: () => focus, drift: 0, focusShift: 0 });
+  const at = (orbit, focus) => makeTimeline({ table: { look: [[0, 1]] }, scenes: [{ start: 0, end: 1, layer: { world: [0, 0], cam: cam(orbit, focus), pic: { cfg: {} } } }], layers: [] }, 1600, 900).cameraAt(0.5);
+  const flat = at(0, 0), round = at(30, 200);
+  assert.ok(Math.abs(Math.hypot(...round.eye) - flat.dist) < 1e-9);
+  assert.ok(Math.abs(round.eye[0] - flat.dist / 2) < 1e-9);
+  assert.ok(Math.abs(flat.focus - round.focus - 0.2) < 1e-9);
+});

@@ -9,7 +9,7 @@ import { direct, subjectsOf, tour } from "./director.js";
 import { domeCamera, domeOf, placeIn, wallAt } from "./dome.js";
 import { loadPicture } from "./picture.js";
 import { tessellate } from "./tessellate.js";
-import { FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
+import { FLAG_SHADELESS, FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
 import { clamp, clamp01, edt, fbm, hash, hexRgb, lerp, monotone, noise1, smoothstep, strSeed, toLinear } from "./util.js";
 
 export const FOVY = (24 * Math.PI) / 180;
@@ -250,13 +250,15 @@ function cameraPath(cfg, panelW, panelH, aspect) {
   const Y = keys.length > 1 ? monotone(keys.map((k) => [k.t, k.y])) : () => keys[0].y;
   const Wl = keys.length > 1 ? monotone(keys.map((k) => [k.t, Math.log(k.w)])) : () => Math.log(keys[0].w);
   const tilt = keyed(cam.tilt, 0);
+  const orbit = keyed(cam.orbit, 0);
   // The view never leaves the panel: the width is capped to what the panel can fill,
   // and the centre is held far enough from every edge. A tilted view reaches further
   // up and down the wall, so its height is padded by the tilt.
   const view = (t) => {
     const k = 1 + 1.6 * Math.sin((Math.abs(tilt(t)) * Math.PI) / 180);
-    const w = Math.min(Math.exp(Wl(t)), panelW / 1.04, (panelH * aspect) / (k * 1.04));
-    const hw = (w / 2) * 1.04;
+    const side = 1 + 1.6 * Math.sin((Math.abs(orbit(t)) * Math.PI) / 180);
+    const w = Math.min(Math.exp(Wl(t)), panelW / (side * 1.04), (panelH * aspect) / (k * 1.04));
+    const hw = (w / 2) * side * 1.04;
     const hh = (w / aspect / 2) * k * 1.04;
     return { x: clamp(X(t), hw, panelW - hw), y: clamp(Y(t), hh, panelH - hh), w };
   };
@@ -265,6 +267,9 @@ function cameraPath(cfg, panelW, panelH, aspect) {
     tilt,
     yaw: keyed(cam.yaw, 0),
     roll: keyed(cam.roll, 0),
+    // How far the camera has gone round the picture to its right, in degrees, and how far off
+    // the wall it is focused, in millimetres.
+    orbit, focus: keyed(cam.focus, 0),
     focusShift: cam.focusShift || 0,
     aperture: cam.aperture,
     drift: cam.drift === undefined ? 0.005 : cam.drift
@@ -278,6 +283,13 @@ function cameraPath(cfg, panelW, panelH, aspect) {
 
 function toWorld(layer, x, y) {
   return [layer.world[0] + x / 1000, layer.world[1] - y / 1000];
+}
+
+// How far a flying piece turns, and, when it leaves or lands off the wall, the depth it leaves
+// from: tens count whole millimetres from one, over a turn of less than five.
+function turned(t) {
+  const turn = t.dAng || 0;
+  return t.depth || t.srcDepth ? turn + 10 * (1 + Math.round((t.srcDepth || 0) * 1000)) : turn;
 }
 
 function buildInstances(layer, aspect) {
@@ -329,7 +341,7 @@ function buildInstances(layer, aspect) {
     data.set(t.body ? [0.0003, -t.body.bend * 1000, t.body.drift ? t.body.drift / 1000 : tx, t.body.drift ? 9 : ty] : [thick, bevel, tx, ty], o + 16);
     data.set([st.emit || 0, t.body ? t.body.lift / 1000 + (t.raise || 0) : lift, drop, fall], o + 20);
     data.set([t.U === undefined ? NEVER : t.U, t.exitAng || 0, t.exitV || 0, lit ? t.from[2] / 1000 : t.entryAng === undefined ? 1000 : t.entryAng], o + 24);
-    data.set([src[0], src[1], t.launch === undefined ? NEVER : t.launch, t.dAng || 0], o + 28);
+    data.set([src[0], src[1], t.launch === undefined ? NEVER : t.launch, turned(t)], o + 28);
     data.set([sLin[0], sLin[1], sLin[2], (t.srcEmit || 0) + 100 * (t.srcMedium || 0)], o + 32);
     data.set([t.ignite === undefined ? -NEVER : t.ignite, t.extinguish === undefined ? NEVER : t.extinguish, t.ripple || 0, flags * 10 + exitDur], o + 36);
   }
@@ -563,6 +575,26 @@ export async function loadFilm(source, opts = {}) {
       owners.push({ owner: A.cells.owner, stones: A.cells.stoneCount, bySi: null, offset, tiles: A.tiles, crop: c });
       arrivals.push({ a, tiles: A.tiles });
     }
+    // A plane's pieces are made smaller by as much as its depth brings them nearer, about where
+    // the camera first looks, so from there the picture is seen as it was drawn.
+    const planes = [];
+    for (const a of pic.planes || []) {
+      const c = a.crop, home = [layer.cam.X(s.start), layer.cam.Y(s.start)];
+      const dist = layer.cam.W(s.start) / (2 * Math.tan(FOVY / 2) * aspect), k = 1 - a.depth / dist;
+      if (k < 0.05) throw new Error(`${s.id}: the plane ${a.name} is behind the camera; it first stands ${Math.round(dist)} mm off the wall.`);
+      const A = tessellate(Object.assign({}, pic, { GW: c.GW, GH: c.GH, W: c.W, H: c.H, ox: c.ox, oy: c.oy, label: a.label, color: a.color, seed: strSeed(a.name) }));
+      for (const t of A.tiles) {
+        t.x = home[0] + (t.x + c.ox - home[0]) * k;
+        t.y = home[1] + (t.y + c.oy - home[1]) * k;
+        t.quad = t.quad.map(([u, v]) => [u * k, v * k]);
+        t.a *= k; t.b *= k; t.arc *= k;
+        t.plane = a.name;
+        if (!a.shade) t.flags = FLAG_SHADELESS;
+        t.depth = a.depth / 1000;
+        tiles.push(t);
+      }
+      planes.push(A.tiles);
+    }
     // The bed's ownership texture holds this many, and the 65536th stone shares its number with
     // an empty patch, so its mortar alone is left bare.
     if (tiles.length > MOST) throw new Error(`${s.id}: ${tiles.length} stones exceed the bed's ${MOST}-stone limit; enlarge the background stones.`);
@@ -591,11 +623,12 @@ export async function loadFilm(source, opts = {}) {
       if (reg.ripple) t.ripple = reg.ripple;
       // A region set `raise` stands that many millimetres off the wall, as relief does.
       if (reg.raise) t.raise = reg.raise / 1000;
+      if (t.depth) t.raise = (t.raise || 0) + t.depth;
     });
     shapeMedia(pic, tiles);
 
     // Arrival into the scene.
-    const base = tiles.filter((t) => !t.arrival);
+    const base = tiles.filter((t) => !t.arrival && !t.plane);
     const kind = (s.in && s.in.type) || "laid";
     if (kind === "laid" && cfg.lay) {
       // The picture says itself when each stone lands, and where it flies in from: a place over
@@ -620,6 +653,16 @@ export async function loadFilm(source, opts = {}) {
         t.T = kind === "settled" ? s.start - 10 : s.start;
         t.fall = 0.24;
       }
+    }
+
+    // The planes come in with their picture, or after it when it is laid, the furthest first.
+    let after = Math.max(...base.map((t) => t.T));
+    for (const at of planes) {
+      for (const t of at) {
+        t.T = kind === "settled" ? s.start - 10 : kind === "laid" ? after + t.seed * 0.8 : s.start;
+        t.fall = 0.24;
+      }
+      if (kind === "laid") after += 0.4;
     }
 
     // A directed camera is given its keys here, from the picture and its stones' schedule, and
@@ -1004,6 +1047,7 @@ function flowInto(film, A, B, flow) {
       b.srcLin = a.lin2;
       b.srcEmit = a.stone.emit || 0;
       b.srcMedium = a.medium;
+      b.srcDepth = a.depth;
       let dAng = b.ang - a.ang;
       dAng = ((dAng + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
       b.dAng = dAng;
@@ -1053,7 +1097,7 @@ export function makeTimeline(film, W, H) {
   function camOf(L, t) {
     const c = L.cam;
     const [tx, ty] = toWorld(L, c.X(t), c.Y(t));
-    return { tx, ty, w: c.W(t), tilt: c.tilt(t), yaw: c.yaw(t), roll: c.roll(t), drift: c.drift, focusShift: c.focusShift, aperture: c.aperture };
+    return { tx, ty, w: c.W(t), tilt: c.tilt(t), yaw: c.yaw(t), roll: c.roll(t), drift: c.drift, focusShift: c.focusShift, aperture: c.aperture, orbit: c.orbit(t), focus: c.focus(t) };
   }
   // The camera's kick: with music, it leans in on each onset, the more the stronger the onset,
   // as far as `kick` of its view's width on the strongest, and eases back out over a quarter
@@ -1084,7 +1128,8 @@ export function makeTimeline(film, W, H) {
       c = {
         tx: lerp(a.tx, c.tx, u), ty: lerp(a.ty, c.ty, u), w: Math.exp(lerp(Math.log(a.w), Math.log(c.w), u)),
         tilt: lerp(a.tilt, c.tilt, u), yaw: lerp(a.yaw, c.yaw, u), roll: lerp(a.roll, c.roll, u), drift: lerp(a.drift, c.drift, u),
-        focusShift: lerp(a.focusShift, c.focusShift, u), aperture: lerp(a.aperture || 0.03, c.aperture || 0.03, u)
+        focusShift: lerp(a.focusShift, c.focusShift, u), aperture: lerp(a.aperture || 0.03, c.aperture || 0.03, u),
+        orbit: lerp(a.orbit, c.orbit, u), focus: lerp(a.focus, c.focus, u)
       };
     }
     if (kicks.length) c = { ...c, w: c.w * (1 - kickAt(t)) };
@@ -1094,9 +1139,14 @@ export function makeTimeline(film, W, H) {
     const yaw = (c.yaw * Math.PI) / 180 + drift;
     const roll = (c.roll * Math.PI) / 180;
     const dir = [Math.sin(tilt) * Math.sin(yaw), -Math.sin(tilt) * Math.cos(yaw), Math.cos(tilt)];
+    if (c.orbit) {
+      const o = (c.orbit * Math.PI) / 180, [x, , z] = dir;
+      dir[0] = Math.cos(o) * x + Math.sin(o) * z;
+      dir[2] = Math.cos(o) * z - Math.sin(o) * x;
+    }
     const eye = [c.tx + dir[0] * dist, c.ty + dir[1] * dist, dir[2] * dist];
     const up = [-Math.sin(yaw + roll), Math.cos(yaw + roll), 0];
-    return { eye, target: [c.tx, c.ty, 0], up, dist, w: c.w, focus: dist * (1 + c.focusShift), aperture: c.aperture };
+    return { eye, target: [c.tx, c.ty, 0], up, dist, w: c.w, focus: Math.max(0.05 * dist, dist * (1 + c.focusShift) - c.focus / 1000), aperture: c.aperture };
   }
 
   // The light of a scene at t.

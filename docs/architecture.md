@@ -35,7 +35,19 @@ In a flow between two media, a piece leaves as what it was, changes on its way, 
 A layer with any piece that is not stone is drawn by a second build of the stone programs, with `MEDIA` defined.
 A layer of stone alone is drawn by the programs it always had, so its frames do not change.
 The shadow pass cuts each piece to the same outline as the picture pass.
-All media are still drawn as thin pieces near the wall, and paper is the least finished of them.
+Paper is the least finished of them.
+
+## Off the wall
+
+A picture module may export `planes`, a list of `{ name, depth, draw, shade }`.
+Each stands `depth` millimetres off the wall, and the picture is whole behind it, so a camera that moves sees round it.
+A plane is drawn on the panel where it is to be seen from the camera's first key: its pieces are made smaller by as much as its depth brings them nearer.
+A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
+`camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
+A camera that comes nearer than a plane passes through it.
+In a flow, a piece leaves from its own plane and lands on the next picture's.
+`examples/depth.json` moves through a picture of five depths.
+Where a plane far out of focus passes in front of one in focus, the sharp one shows through the blur, so keep the two apart in the frame.
 
 ## A directed camera
 

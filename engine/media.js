@@ -38,7 +38,7 @@ export function shapeMedia(pic, tiles) {
     const m = media[t.L];
     if (!m) continue;
     t.medium = m.code;
-    const key = `${t.arrival || ""}:${t.line}:${t.L}`;
+    const key = `${t.arrival || ""}:${t.plane || ""}:${t.line}:${t.L}`;
     if (!courses.has(key)) courses.set(key, []);
     courses.get(key).push(t);
   }

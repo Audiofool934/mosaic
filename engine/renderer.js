@@ -35,6 +35,8 @@ export const PER_ROW = 256;
 export const FLAG_TYPE = 1;
 // A stone of a region set still: it never answers the pointer, as a frame round a picture.
 export const FLAG_STILL = 2;
+// A piece on a plane that throws no shade on what lies behind it.
+export const FLAG_SHADELESS = 4;
 export const POINTS = 4;
 // The pointer's recent path: TRAIL samples, TRAIL_STEP seconds apart, newest first,
 // long enough for the slowest stone's spring to come to rest.
@@ -378,7 +380,11 @@ bool stoneHidden() {
   if (uTime > iG.x + exitDur()) return true;
   // A stone that sits on its own seat, or falls onto it, can be culled off screen.
   if (uTime < iG.x && !(flies() && uTime < iA.z)) {
+#ifdef MEDIA
+    vec4 cc = uVP * vec4(roomAt(vec3(iA.xy + uShift, iF.y)), 1.0);
+#else
     vec4 cc = uVP * vec4(roomAt(vec3(iA.xy + uShift, 0.0)), 1.0);
+#endif
     if (cc.w > 0.0) {
       float m = cc.w * 1.25 + 0.05;
       if (abs(cc.x) > m || abs(cc.y) > m) return true;
@@ -437,7 +443,15 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
         vec2 dir = iA.xy - src;
         off.xy += vec2(-dir.y, dir.x) * sin(3.14159265 * s) * (0.55 * (h3 - 0.35)) + dist * 0.12 * sin(6.2831853 * s) * vec2(cos(h2 * 6.2832), sin(h2 * 6.2832));
       }
-      R = rotAxis(vec3(0.0, 0.0, 1.0), iH.w * (1.0 - e)) * rotAxis(axis, spin * 2.4 * sin(3.14159265 * s) + resid * e) * R;
+      float turn = iH.w;
+#ifdef MEDIA
+      if (turn > 5.0) {
+        float tens = floor((turn + 5.0) / 10.0);
+        turn -= 10.0 * tens;
+        off.z += ((tens - 1.0) / 1000.0 - iF.y) * (1.0 - e);
+      }
+#endif
+      R = rotAxis(vec3(0.0, 0.0, 1.0), turn * (1.0 - e)) * rotAxis(axis, spin * 2.4 * sin(3.14159265 * s) + resid * e) * R;
       if (lit) R *= 0.08 + 0.92 * smoothstep(0.0, 0.3, s);
     } else {
       float s = clamp((uTime - (T - fall)) / fall, 0.0, 1.0);
@@ -761,15 +775,15 @@ void main() {
 #ifdef MEDIA
   float open;
   int kind = mediumAt(flight, open);
+  // Points of light throw no shade, nor do the pieces of a plane that is set not to.
+  if (kind == 5 || mod(floor(stoneFlags() / 4.0), 2.0) > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vS = vec2(0.0);
   vBody = vec4(1.0);
   vKind = vec4(0.0);
   if (kind > 0) {
-    // A point of light throws no shade.
-    if (kind == 5) {
-      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      return;
-    }
     vec2 along;
     float grown;
     bodyPose(kind, open, flight, R, off, along, vBody, grown);
@@ -1640,10 +1654,17 @@ function rows(L) {
   return { order, y: Float32Array.from(order, (i) => d[i * TEXELS * 4 + 1]), reach };
 }
 
-// Whether any of a layer's pieces is, or flies in from, something other than stone.
+// Whether any of a layer's pieces is, or flies in from, something other than stone, or stands
+// on a plane off the wall.
 function hasMedia({ data, count }) {
-  for (let i = 0; i < count; i++) if (data[i * TEXELS * 4 + 15] >= 10 || data[i * TEXELS * 4 + 35] >= 100) return true;
+  for (let i = 0; i < count; i++) if (data[i * TEXELS * 4 + 15] >= 10 || data[i * TEXELS * 4 + 31] > 5 || data[i * TEXELS * 4 + 35] >= 100) return true;
   return false;
+}
+// How far off the wall a layer's pieces stand, in metres, where any stands on a plane.
+function depthOf({ data, count }) {
+  let z = 0;
+  for (let i = 0; i < count; i++) if (data[i * TEXELS * 4 + 31] > 5) z = Math.max(z, data[i * TEXELS * 4 + 21], data[i * TEXELS * 4 + 31] / 10000);
+  return z;
 }
 
 // Whether two arrays hold the same bytes, read four at a time where both allow it. It stops
@@ -1742,6 +1763,7 @@ export function createRenderer(gl, opts) {
         inst: tex(PER_ROW * TEXELS, instH, gl.RGBA32F, gl.RGBA, gl.FLOAT, data, gl.NEAREST, false),
         rows: lists.rows,
         media: hasMedia(L),
+        depth: depthOf(L),
         columns: lists.columns,
         stones: stoneVao(L.count, MESH, order),
         casters: stoneVao(L.count, shadowMesh(), order),
@@ -1991,10 +2013,11 @@ export function createRenderer(gl, opts) {
       const cy = (fp[2] + fp[3]) / 2;
       const kd = rig.keyDir;
       const keyView = lookAt([cx + kd[0], cy + kd[1], kd[2]], [cx, cy, 0], [0, 0, 1]);
+      const deep = Math.max(...layers.map((l) => l.gpu.depth), 0);
       let lx0 = 1e9, lx1 = -1e9, ly0 = 1e9, ly1 = -1e9, lz0 = 1e9, lz1 = -1e9;
       for (const x of [fp[0], fp[1]]) {
         for (const y of [fp[2], fp[3]]) {
-          for (const z of [0, 0.05]) {
+          for (const z of [0, Math.max(0.05, deep)]) {
             const p = xform(keyView, [x, y, z]);
             lx0 = Math.min(lx0, p[0]); lx1 = Math.max(lx1, p[0]);
             ly0 = Math.min(ly0, p[1]); ly1 = Math.max(ly1, p[1]);
@@ -2003,7 +2026,7 @@ export function createRenderer(gl, opts) {
         }
       }
       // Over the wide stretches of a dome the light starts further off, to clear every stone.
-      const keyM = mat4Mul(dome ? ortho(lx0, lx1, ly0, ly1, lz0 - 1, lz1 + 0.1) : ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
+      const keyM = mat4Mul(dome ? ortho(lx0, lx1, ly0, ly1, lz0 - 1, lz1 + 0.1) : deep ? ortho(lx0, lx1, ly0, ly1, lz0 - 0.6, lz1 + 0.1) : ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
       const L = { eye: C.cam.eye, rig, keyM, keyR: 0.8 / SH, spin: 0, footprint: fp, lamp: opts.lampAt?.() || null };
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);

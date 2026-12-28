@@ -1,0 +1,40 @@
+{
+  "title": "The inlet theatre",
+  "version": 1,
+  "seed": 42,
+  "fps": [
+    30,
+    1
+  ],
+  "frames": 450,
+  "band": [
+    1920,
+    1080
+  ],
+  "coat": "#4a4038",
+  "bloom": {
+    "power": 0.8,
+    "floor": 0.9
+  },
+  "look": [
+    [
+      0,
+      1
+    ],
+    [
+      15,
+      1
+    ]
+  ],
+  "scenes": [
+    {
+      "id": "shore",
+      "picture": "./depth/shore.js",
+      "start": 0,
+      "end": 15,
+      "in": {
+        "type": "settled"
+      }
+    }
+  ]
+}

@@ -26,6 +26,7 @@ export function validateProject(input) {
     if (s.in?.arc !== undefined && !(Number.isFinite(s.in.arc) && s.in.arc >= 0)) throw new Error(`${s.id}: arc must be a number from 0.`);
     if (s.in?.settle !== undefined && !(Array.isArray(s.in.settle) && s.in.settle.length === 2 && s.in.settle.every(Number.isFinite) && s.in.settle[0] < s.in.settle[1])) throw new Error(`${s.id}: settle must be [from, to].`);
     if (s.in?.focus !== undefined && !(isPoint(s.in.focus) || (Array.isArray(s.in.focus) && s.in.focus.length > 0 && s.in.focus.every(isPoint)))) throw new Error(`${s.id}: focus must be [x, y], or a list of them.`);
+    if (s.in?.boards !== undefined && !(s.in.boards === 'form' && s.in.type === 'flow' && !(Array.isArray(s.in.focus?.[0]) && s.in.focus.length > 4))) throw new Error(`${s.id}: boards can only be "form", in a flow from at most four focus points.`);
     for (const key of ['reach', 'columns', 'rows']) {
       if (s.in?.[key] !== undefined && !(Number.isFinite(s.in[key]) && s.in[key] > 0)) throw new Error(`${s.id}: ${key} must be a length in millimetres.`);
     }

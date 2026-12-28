@@ -21,6 +21,45 @@ The resulting geometry represents individual stones with thickness and bevels, n
 The frame darkens a little toward its edges, round and measured against its longer side, so a tall frame darkens toward its ends no more than a wide one toward its sides.
 The studio and exports both use this renderer.
 
+## Other media
+
+A picture is cut into pieces that each have a place, a direction, a colour, and a life in time, and stone is one body those pieces can take.
+`config.medium` names another for the whole picture, and a region's own `medium` names one for that region: `paint`, `thread`, `sequin`, `paper`, or `light`.
+It may also be `{ kind, length, width }`, with the length and width counted in the region's stone size.
+`engine/media.js` gives each piece its body: how far it runs along its course, stopping where the course stops, and how it bends there.
+A region's `drift`, in millimetres a second, sends the pieces of a painted, stitched, or lit region along their courses, as a function of time alone.
+Laid paint is drawn on and laid thread is pulled through in place, instead of falling.
+In a flow between two media, a piece leaves as what it was, changes on its way, and lands as what it is.
+`examples/media.json` takes one picture through stone, paint, light, and thread.
+
+A layer with any piece that is not stone is drawn by a second build of the stone programs, with `MEDIA` defined.
+A layer of stone alone is drawn by the programs it always had, so its frames do not change.
+The shadow pass cuts each piece to the same outline as the picture pass.
+Paper is the least finished of them.
+
+## Off the wall
+
+A picture module may export `planes`, a list of `{ name, depth, draw, shade }`.
+Each stands `depth` millimetres off the wall, and the picture is whole behind it, so a camera that moves sees round it.
+A plane is drawn on the panel where it is to be seen from the camera's first key: its pieces are made smaller by as much as its depth brings them nearer.
+With `config.fit: false` planes keep the size they are drawn at instead, as the boards of a real stage do.
+Each is a board, sawn round its drawing by `engine/boards.js`: `thick` and `lip` are its thickness and the bare wood left round the drawing, in millimetres, `bare: true` lays no pieces on it, and `board: false` leaves its pieces with nothing behind them.
+Points of light on a plane hang on wires.
+A board given a pin at `at: [x, y]` turns there by `angle`, clockwise in degrees, turns about the pin's upright by `turn`, and moves by `x` and `y` in millimetres; each takes one number or keys, and `sway: { deg, period, phase }` rocks it.
+`parent` names an earlier plane whose board carries it, so a figure can be jointed.
+`glow` on a plane, or on the config for the wall, sets how bright its points of light are, as one number or keys, and `cue` lists the times at which the lights of a settled plane come on, from left to right.
+A plane that `stays` is not lowered between scenes, for a frame that two pictures share.
+In a flow, boards come up as their picture's pieces set out, and go down as they leave.
+With `boards: "form"` in the flow they are made where they stand instead, just ahead of the pieces landing on them, and the last picture's come apart as its pieces leave.
+A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
+`camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
+`camera.free` lets it look past the panel, at the wall round it.
+A camera that comes nearer than a plane passes through it.
+In a flow, a piece leaves from its own plane and lands on the next picture's.
+`examples/depth.json` is a toy theatre with a jointed heron.
+`examples/theatre.json` is a minute of it set to music: `examples/theatre/score.js` holds the notes, `play.mjs` makes the track from them, and the puppets take their keys from the same notes, so nothing has to be found by listening.
+Where a plane far out of focus passes in front of one in focus, the sharp one shows through the blur, so keep the two apart in the frame.
+
 ## A directed camera
 
 A picture whose config sets `camera: { direct: true }` has no camera keys of its own: `engine/director.js` makes them when the film is built.

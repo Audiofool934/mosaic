@@ -1,0 +1,7 @@
+{ "title": "One picture, four bodies", "version": 1, "seed": 42, "fps": [30, 1], "frames": 450, "band": [1920, 1080], "coat": "#0a141d", "sinopia": "#0e1a26", "bloom": { "power": 0.8, "floor": 0.9 }, "look": [[0, 1], [15, 1]],
+  "scenes": [
+    { "id": "stone", "picture": "./media/stone.js", "start": 0, "end": 4, "in": { "type": "settled" } },
+    { "id": "paint", "picture": "./media/paint.js", "start": 1.6, "end": 9, "in": { "type": "flow", "launch": [1.6, 3.0], "land": [2.4, 3.9], "focus": [1110, 235], "columns": 220, "rows": 220 } },
+    { "id": "light", "picture": "./media/light.js", "start": 6.4, "end": 13, "in": { "type": "flow", "launch": [6.4, 7.6], "land": [7.4, 8.8], "focus": [600, 450] } },
+    { "id": "thread", "picture": "./media/thread.js", "start": 10.4, "end": 15, "in": { "type": "flow", "launch": [10.4, 11.6], "land": [11.4, 12.7], "focus": [1110, 235], "columns": 260, "rows": 260 } }
+  ] }

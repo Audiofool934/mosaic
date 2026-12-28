@@ -2,6 +2,8 @@
 // float texture; a key light with shadows, a fill, and up to four point lights;
 // a procedural lime bed with the sinopia drawn on it; four jittered subframes of
 // motion blur; thin-lens depth of field; AgX. Grown from piece/odyssey-lantern.
+import { BOARD_STRIDE, FOCI, PLANES, frontAt, glowsAt, loweredAt, posesAt } from "./boards.js";
+import { BODY_GLSL } from "./media.js";
 import { meets, wallAt } from "./dome.js";
 import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v3norm, xform } from "./util.js";
 
@@ -34,6 +36,10 @@ export const PER_ROW = 256;
 export const FLAG_TYPE = 1;
 // A stone of a region set still: it never answers the pointer, as a frame round a picture.
 export const FLAG_STILL = 2;
+// A piece on a plane that throws no shade on what lies behind it.
+export const FLAG_SHADELESS = 4;
+// The plane a piece is on, counted from 1, in the flags above the others.
+export const FLAG_PLANE = 8;
 export const POINTS = 4;
 // The pointer's recent path: TRAIL samples, TRAIL_STEP seconds apart, newest first,
 // long enough for the slowest stone's spring to come to rest.
@@ -368,6 +374,11 @@ mat3 rotAxis(vec3 a, float ang) {
               t * a.x * a.y - s * a.z, t * a.y * a.y + c, t * a.y * a.z + s * a.x,
               t * a.x * a.z + s * a.y, t * a.y * a.z - s * a.x, t * a.z * a.z + c);
 }
+#ifdef MEDIA
+// Where the wall and each board stand.
+uniform mat4 uPlanes[${PLANES}];
+uniform float uGlow[${PLANES}];
+#endif
 float stoneFlags() { return floor(iJ.w / 10.0); }
 float exitDur() { return iJ.w - 10.0 * floor(iJ.w / 10.0); }
 bool flies() { return iH.z < iA.z - 1e-4; }
@@ -377,7 +388,11 @@ bool stoneHidden() {
   if (uTime > iG.x + exitDur()) return true;
   // A stone that sits on its own seat, or falls onto it, can be culled off screen.
   if (uTime < iG.x && !(flies() && uTime < iA.z)) {
+#ifdef MEDIA
+    vec4 cc = uVP * vec4(roomAt((uPlanes[int(iJ.w / ${(10 * FLAG_PLANE).toFixed(1)})] * vec4(iA.xy + uShift, iF.y, 1.0)).xyz), 1.0);
+#else
     vec4 cc = uVP * vec4(roomAt(vec3(iA.xy + uShift, 0.0)), 1.0);
+#endif
     if (cc.w > 0.0) {
       float m = cc.w * 1.25 + 0.05;
       if (abs(cc.x) > m || abs(cc.y) > m) return true;
@@ -399,6 +414,9 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
   bool letter = mod(stoneFlags(), 2.0) > 0.5;
   bool still = mod(floor(stoneFlags() / 2.0), 2.0) > 0.5;
   vec2 tilt = iE.zw;
+#ifdef MEDIA
+  if (tilt.y > 8.0) tilt = vec2(0.0);
+#endif
   // Water: the stone rocks with a wave that runs across the wall, so the glint travels.
   if (iJ.z > 0.0) {
     float ph = dot(uRipple.xy, iA.xy) * uRipple.z - uRipple.w * uTime + seed * 1.7;
@@ -433,7 +451,15 @@ void stonePose(out mat3 R, out vec3 off, out float flight, out float bare) {
         vec2 dir = iA.xy - src;
         off.xy += vec2(-dir.y, dir.x) * sin(3.14159265 * s) * (0.55 * (h3 - 0.35)) + dist * 0.12 * sin(6.2831853 * s) * vec2(cos(h2 * 6.2832), sin(h2 * 6.2832));
       }
-      R = rotAxis(vec3(0.0, 0.0, 1.0), iH.w * (1.0 - e)) * rotAxis(axis, spin * 2.4 * sin(3.14159265 * s) + resid * e) * R;
+      float turn = iH.w;
+#ifdef MEDIA
+      if (turn > 5.0) {
+        float tens = floor((turn + 5.0) / 10.0);
+        turn -= 10.0 * tens;
+        off.z += ((tens - 1.0) / 1000.0 - iF.y) * (1.0 - e);
+      }
+#endif
+      R = rotAxis(vec3(0.0, 0.0, 1.0), turn * (1.0 - e)) * rotAxis(axis, spin * 2.4 * sin(3.14159265 * s) + resid * e) * R;
       if (lit) R *= 0.08 + 0.92 * smoothstep(0.0, 0.3, s);
     } else {
       float s = clamp((uTime - (T - fall)) / fall, 0.0, 1.0);
@@ -503,6 +529,9 @@ float stoneEmission(float flight) {
   float on = smoothstep(iJ.x, iJ.x + 0.3, uTime) * (1.0 - smoothstep(iJ.y, iJ.y + 0.25, uTime));
   float fl = 1.0 + uFlicker * (0.5 * sin(uTime * 11.3 + iA.w * 61.0) + 0.3 * sin(uTime * 23.7 + iA.w * 17.0) + 0.2 * sin(uTime * 5.1 + iA.w * 29.0));
   float e = iF.x * on * fl;
+  #ifdef MEDIA
+  if (flight < 1.0) return mix(mod(iI.w, 100.0), e, smoothstep(0.1, 0.9, flight));
+#endif
   if (flight < 1.0) return mix(iI.w, e, smoothstep(0.1, 0.9, flight));
   if (!flies()) e *= smoothstep(iA.z - 0.04, iA.z + 0.4, uTime);
   if (uGather.w > 0.5 && uTime > iG.x) {
@@ -511,6 +540,73 @@ float stoneEmission(float flight) {
   }
   return e;
 }
+#ifdef MEDIA
+// The medium a piece is made of now, and how far it is drawn in: a piece that flies from a
+// picture in another medium closes to a dab, changes there, and opens again.
+int mediumAt(float flight, out float open) {
+  int own = int(iD.w / 10.0), from = int(iI.w / 100.0);
+  open = 1.0;
+  if (flight >= 1.0) return own;
+  open = max(0.0, abs(2.0 * flight - 1.0));
+  open = open * open * (3.0 - 2.0 * open);
+  return flight < 0.5 ? from : own;
+}
+void bodyPose(int kind, float open, float flight, inout mat3 R, inout vec3 off, out vec2 along, out vec4 body, out float grown) {
+  vec2 a = iB.zw - iB.xy;
+  along = normalize(a);
+  body = vec4(-dot(iB.xy, along), dot(iB.zw, along), 0.5 * length(iC.zw - iB.xy), iE.y);
+  float dab = body.z;
+  body.xy = mix(vec2(dab), body.xy, open);
+  body.w *= open;
+  // Sequins and lights are round, whatever they are on their way to being.
+  if (kind == 3 || kind == 5) {
+    if (kind == 5 && int(iD.w / 10.0) != 5) body.z *= 0.5;
+    body = vec4(body.zzz, 0.0);
+  }
+  grown = 1.0;
+  // Paint is drawn on and thread is pulled through where they lie, instead of falling there.
+  if (!flies() && uTime < iA.z && (kind < 3 || kind == 5)) {
+    grown = clamp((uTime - iA.z + iF.w) / iF.w, 0.0, 1.0);
+    R = mat3(1.0);
+    off = vec3(iA.xy + uShift, iF.y);
+  }
+  if (kind == 5) body.xyz *= max(grown, 0.02);
+  float rake = kind == 1 ? 0.012 : kind == 2 ? 0.02 : kind == 3 ? 0.16 : kind == 4 ? 0.035 : 0.0;
+  // A drifting piece runs along its course for a few seconds, and fades out at the end of its
+  // run as it comes back in at the start, each in its own time. It lies still as it lands.
+  if (iE.w > 8.0 && flight >= 1.0) {
+    float live = smoothstep(iA.z, iA.z + 1.2, uTime) * (1.0 - smoothstep(iG.x - 0.6, iG.x, uTime));
+    float ph = fract(uTime / 4.0 + iA.w * 7.31), s = (ph - 0.5) * 4.0 * iE.z * live;
+    float turn = body.w * s, size = mix(1.0, smoothstep(0.0, 0.25, ph) * (1.0 - smoothstep(0.75, 1.0, ph)), live);
+    off.xy += along * s + vec2(-along.y, along.x) * 0.5 * turn * s;
+    along = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * along;
+    body.xyz *= max(size, 0.02);
+    body.w /= max(size, 0.2);
+  }
+  // Each lies a little over the one before it along the course, like shingles.
+  R = R * rotAxis(vec3(-along.y, along.x, 0.0), -rake * (0.7 + 0.6 * fract(iA.w * 31.7)));
+}
+const float STONE_THICK = 0.005;
+vec2[4] asStone() {
+  vec2 a = normalize(iB.zw - iB.xy) * 0.3 * length(iC.zw - iB.xy), b = vec2(-a.y, a.x);
+  return vec2[4](-a - b, a - b, a + b, b - a);
+}
+mat4 planeOf() { return uPlanes[int(iJ.w / ${(10 * FLAG_PLANE).toFixed(1)})]; }
+// Carries a piece with its board; one still flying comes to where the board is as it lands.
+void ride(float flight, inout mat3 R, inout vec3 off) {
+  if (iJ.w < ${(10 * FLAG_PLANE).toFixed(1)}) return;
+  mat4 M = planeOf();
+  float e = flight * flight * (3.0 - 2.0 * flight);
+  off = mix(off, (M * vec4(off, 1.0)).xyz, e);
+  R = (e < 1.0 ? mat3(1.0) : mat3(M)) * R;
+}
+vec2 bodyCorner(int k, vec4 b) {
+  float reach = max(b.x, b.y), sag = 0.5 * b.w * reach * reach;
+  float u = k == 1 || k == 2 ? b.y : -b.x;
+  float v = k < 2 ? -b.z + min(sag, 0.0) : b.z + max(sag, 0.0);
+  return vec2(u, v);
+}
+#endif
 `;
 
 function stoneMesh() {
@@ -561,6 +657,11 @@ out vec3 vAy;
 flat out vec4 vD;
 flat out vec4 vX;
 flat out float vHalf;
+#ifdef MEDIA
+out vec2 vS;
+flat out vec4 vBody;
+flat out vec4 vKind;
+#endif
 void main() {
   fetchStone(aID >> 6u);
   vec4 aV = TPL[int(aID & 63u)];
@@ -577,9 +678,48 @@ void main() {
   int level = int(aV.y + 0.5);
   int face = int(aV.z + 0.5);
   int e = int(aV.w + 0.5);
+#ifdef MEDIA
+  float open;
+  int kind = mediumAt(flight, open);
+  vKind = vec4(0.0);
+  vS = vec2(0.0);
+  vBody = vec4(1.0);
+  if (kind > 0) {
+    if (face == 1 || face == 2) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+    vec2 along;
+    float grown;
+    bodyPose(kind, open, flight, R, off, along, vBody, grown);
+    ride(flight, R, off);
+    vS = bodyCorner(k, vBody);
+    vec2 across = vec2(-along.y, along.x);
+    vP = R * vec3(along * vS.x + across * vS.y, 0.0) + off;
+    vN = R[2] * (face == 0 ? 1.0 : -1.0);
+    vL = vec3(vS, 0.0);
+    vAx = R * vec3(along, 0.0);
+    vAy = R * vec3(across, 0.0);
+    vD = vec4(flight < 1.0 ? mix(iI.rgb, iD.rgb, smoothstep(0.1, 0.9, flight)) : iD.rgb, mod(iD.w, 10.0));
+    vX = vec4(iA.w, float(face), kind == 5 ? uGlow[int(iJ.w / ${(10 * FLAG_PLANE).toFixed(1)})] : 1.0, stoneEmission(flight));
+    vHalf = 1.0;
+    vKind = vec4(float(kind), grown, open, uTime);
+    gl_Position = uVP * vec4(roomAt(vP), 1.0);
+    return;
+  }
+#endif
   vec2 c[4] = vec2[4](iB.xy, iB.zw, iC.xy, iC.zw);
   float thick = iE.x;
   float bev = iE.y;
+#ifdef MEDIA
+  ride(flight, R, off);
+  // A piece still flying as the stone it was has a stone's body, of its new width.
+  if (iD.w >= 10.0) {
+    c = asStone();
+    thick = STONE_THICK;
+    bev = 0.0007;
+  }
+#endif
   vec2 p = c[k];
   if (level == 0) {
     vec2 e1 = normalize(c[k] - c[(k + 3) % 4]);
@@ -606,6 +746,9 @@ void main() {
   vAx = R * vec3(1.0, 0.0, 0.0);
   vAy = R * vec3(0.0, 1.0, 0.0);
   vD = vec4(flight < 1.0 ? mix(iI.rgb, iD.rgb, smoothstep(0.1, 0.9, flight)) : iD.rgb, iD.w);
+#ifdef MEDIA
+  vD.w = mod(vD.w, 10.0);
+#endif
   vX = vec4(iA.w, float(face), 1.0, stoneEmission(flight));
   vHalf = 250.0 * (length(c[0]) + length(c[1]) + length(c[2]) + length(c[3]));
   gl_Position = uVP * vec4(roomAt(wp), 1.0);
@@ -618,6 +761,11 @@ layout(location=0) in uint aID;
 ${STONE_POSE}
 // For a light near the wall: where it is over the flat wall, and 1; or 0 for the key light.
 uniform vec4 uThrow;
+#ifdef MEDIA
+out vec2 vS;
+flat out vec4 vBody;
+flat out vec4 vKind;
+#endif
 void main() {
   fetchStone(aID >> 6u);
   int tv = int(aID & 63u);
@@ -632,12 +780,40 @@ void main() {
   stonePose(R, off, flight, bare);
   vec2 c[4] = vec2[4](iB.xy, iB.zw, iC.xy, iC.zw);
   float z = tv < 4 ? iE.x : 0.0;
+#ifdef MEDIA
+  if (iD.w < 10.0) ride(flight, R, off);
+  if (iD.w >= 10.0 && flight < 0.5) {
+    c = asStone();
+    z = tv < 4 ? STONE_THICK : 0.0;
+  }
+#endif
   // A stone the pointer lifts casts less shadow the higher it rises, and none once it is fully
   // up: its caster shrinks round its middle. So no shade gathers round the hand, and the bed
   // a stone leaves stays one plain colour.
   // So does one that flies up to the light itself, whose shade would cover the wall.
   float near = uThrow.w > 0.5 ? 1.0 - smoothstep(0.25, 0.7, off.z / uThrow.z) : 1.0;
   vec3 wp = R * vec3(c[tv & 3] * (1.0 - bare) * near, z - 0.5 * iE.x) + off;
+#ifdef MEDIA
+  float open;
+  int kind = mediumAt(flight, open);
+  // Points of light throw no shade, nor do the pieces of a plane that is set not to.
+  if (kind == 5 || mod(floor(stoneFlags() / 4.0), 2.0) > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vS = vec2(0.0);
+  vBody = vec4(1.0);
+  vKind = vec4(0.0);
+  if (kind > 0) {
+    vec2 along;
+    float grown;
+    bodyPose(kind, open, flight, R, off, along, vBody, grown);
+    ride(flight, R, off);
+    vS = bodyCorner(tv & 3, vBody);
+    wp = R * vec3((along * vS.x + vec2(-along.y, along.x) * vS.y) * (1.0 - bare) * near, 0.0) + off;
+    vKind = vec4(float(kind), grown, iA.w, 0.0);
+  }
+#endif
   if (uThrow.w > 0.5) {
     float h = clamp(wp.z, 0.0, 0.92 * uThrow.z);
     wp = vec3(uThrow.xy + (wp.xy - uThrow.xy) * uThrow.z / (uThrow.z - h), h);
@@ -659,7 +835,89 @@ flat in float vHalf;
 uniform float uEmit;
 out vec4 o;
 ${GLSL_COMMON}
+#ifdef MEDIA
+in vec2 vS;
+flat in vec4 vBody;
+flat in vec4 vKind;
+${BODY_GLSL}
+vec3 mediumColour(vec3 V) {
+  int kind = int(vKind.x + 0.5);
+  float seed = vX.x, len = vBody.x + vBody.y, w = vBody.z, r = len / w;
+  vec2 p = vec2((vS.x + vBody.x) / len, (vS.y - 0.5 * vBody.w * vS.x * vS.x) / w);
+  if (!bodyAt(kind, p, vec2(len, w), seed, vKind.y)) discard;
+  vec3 albedo = vD.rgb, N = normalize(vN), Ax = normalize(vAx), Ay = normalize(vAy), F0 = vec3(0.04);
+  // How wide a pixel is, in half widths of the piece, for fading what is too fine to see.
+  float px = max(length(fwidth(vS)) / w, 1e-4);
+  float rough = 0.4, metal = 0.0, wrap = 0.2, bend = vBody.w * vS.x;
+  if (kind == 1) {
+    // Oil: ridges left by the hairs, a bank of paint pushed out to each side, and a wet gloss.
+    float e = 0.02, y = p.y * 9.0 + 20.0, z = p.y * 23.0 + 50.0, wob = 0.8 * bn(p.x * r * 0.9, seed + 5.0);
+    float big = (bn(y + wob + e, seed) - bn(y + wob - e, seed)) / (2.0 * e) * 9.0;
+    float fine = (bn(z + wob + e, seed) - bn(z + wob - e, seed)) / (2.0 * e) * 23.0;
+    float f1 = 1.0 - smoothstep(0.08, 0.3, px), f2 = 1.0 - smoothstep(0.03, 0.12, px);
+    float bank = 1.5 * pow(abs(p.y), 5.0) * sign(p.y);
+    N = normalize(N - Ay * (0.085 * big * f1 + 0.02 * fine * f2 + bank * 0.35) - Ax * 0.35 * exp(-p.x * r * 2.0));
+    float tone = bn(y + wob, seed + 11.0) - 0.5;
+    albedo *= 1.0 + 0.5 * tone * f1;
+    albedo = mix(albedo, albedo * vec3(1.12, 0.98, 0.86), bn(p.y * 3.0, seed + 2.0) - 0.5);
+    rough = 0.36;
+  } else if (kind == 2) {
+    // Floss: strands lying side by side, each round and twisted, so the light runs along them.
+    float n = 3.0, y = (p.y * 0.5 + 0.5) * n, strand = floor(y), h = fract(y) * 2.0 - 1.0;
+    float f1 = 1.0 - smoothstep(0.2, 0.75, px * n * 0.5), f2 = 1.0 - smoothstep(0.08, 0.35, px * n * 0.5);
+    float ply = sin((p.x * r * 1.3 + h * 0.55 + bh(strand + seed)) * 6.2832);
+    float end = min(p.x, 1.0 - p.x) * r;
+    N = normalize(N + Ay * (h * 1.05 * f1 + 0.45 * p.y * (1.0 - f1) + 0.3 * ply * f2) + Ax * (0.22 * ply * f2 - (p.x < 0.5 ? 0.6 : -0.6) * exp(-end * 2.2)));
+    albedo *= (1.0 - 0.55 * pow(abs(h), 4.0) * f1) * (0.94 + 0.12 * bh(strand + seed * 7.0)) * 1.15;
+    rough = 0.42;
+    F0 = vec3(0.075);
+    wrap = 0.35;
+  } else if (kind == 3) {
+    // A sequin: a cupped disc of metal film, its colour turning with the angle.
+    vec2 q = vec2(p.x * 2.0 - 1.0, p.y);
+    float d = length(q);
+    N = normalize(N + (Ax * q.x + Ay * q.y) * (0.16 + 0.5 * smoothstep(0.72, 0.8, d) * (1.0 - smoothstep(0.86, 0.97, d))));
+    float face = max(dot(N, V), 0.0);
+    vec3 film = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + 1.1 * face + 0.25 * seed));
+    albedo = mix(albedo * 1.7 + 0.03, film * (0.1 + 1.2 * dot(albedo, vec3(0.4))), 0.12);
+    metal = 0.85;
+    F0 = mix(vec3(0.05), albedo, metal);
+    rough = 0.2;
+  } else if (kind == 4) {
+    // Torn paper: matte and fibrous, curling at its ends, with a white torn edge.
+    vec2 mm = vS * 1000.0 + seed * 173.0;
+    float f = 1.0 - smoothstep(0.1, 0.6, length(fwidth(vS * 1000.0)));
+    vec3 n1 = noised(mm / 0.5);
+    N = normalize(N + Ax * (p.x - 0.5) * 0.35 + Ay * p.y * 0.12 - (Ax * n1.y + Ay * n1.z) * 0.06 * f);
+    vec2 grow = vec2(p.x + sign(p.x - 0.5) * 0.11 / r, p.y * 1.11);
+    if (!bodyAt(4, grow, vec2(len, w), seed, 1.0)) albedo = mix(albedo, vec3(0.8, 0.77, 0.7), bh(seed) > 0.72 ? 0.5 : 0.05);
+    albedo *= 0.95 + 0.1 * noised(mm / 4.0).x;
+    rough = 0.85;
+    F0 = vec3(0.03);
+    wrap = 0.45;
+  } else {
+    // A point of light: a white heart in its own colour.
+    vec2 q = vec2(p.x * 2.0 - 1.0, p.y);
+    float d2 = dot(q, q), heart = exp(-d2 * 9.0);
+    vec3 hue = albedo / max(max(albedo.r, albedo.g), max(albedo.b, 0.02));
+    float power = 0.12 + 2.4 * dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    power *= 0.75 + 0.25 * sin(vKind.w * (0.7 + 1.6 * bh(seed)) + seed * 40.0);
+    return (hue * exp(-d2 * 2.6) * 2.0 + mix(hue, vec3(1.0), 0.45) * heart * 6.0) * (1.0 - d2) * power * vX.z * uEmit;
+  }
+  vec3 dN = fwidth(N);
+  rough = sqrt(clamp(rough * rough + min(dot(dN, dN) * 0.5, 0.2), 0.0, 1.0));
+  vec3 col = shade(vP, N, V, albedo, metal, rough, F0, 1.0, wrap, 1.0);
+  return col + vD.rgb * vX.w * uEmit * 0.8;
+}
+#endif
 void main() {
+#ifdef MEDIA
+  if (vKind.x > 0.5) {
+    vec3 col = mediumColour(normalize(wallward(vP, uEye - roomAt(vP))));
+    o = vec4(col.r + col.g + col.b < 1e4 ? max(col, 0.0) : vec3(0.0), 1.0);
+    return;
+  }
+#endif
   int face = int(vX.y + 0.5);
   float seed = vX.x;
   int mat = int(vD.w + 0.5);
@@ -779,7 +1037,23 @@ void main() {
 const SHADOW_FS = `#version 300 es
 precision mediump float;
 out vec4 o;
-void main() { o = vec4(1.0); }
+#ifdef MEDIA
+precision highp float;
+in vec2 vS;
+flat in vec4 vBody;
+flat in vec4 vKind;
+${BODY_GLSL}
+#endif
+void main() {
+#ifdef MEDIA
+  if (vKind.x > 0.5) {
+    float len = vBody.x + vBody.y;
+    vec2 p = vec2((vS.x + vBody.x) / len, (vS.y - 0.5 * vBody.w * vS.x * vS.x) / vBody.z);
+    if (!bodyAt(int(vKind.x + 0.5), p, vec2(len, vBody.z), vKind.z, vKind.y)) discard;
+  }
+#endif
+  o = vec4(1.0);
+}
 `;
 
 // The stone that owns a patch of mortar: its number's low bits in red and green, and its high
@@ -878,7 +1152,11 @@ vec4 seatA(highp sampler2D inst, int id) { return texelFetch(inst, ivec2((id % $
 float seatT(highp sampler2D inst, int id) { return texelFetch(inst, ivec2((id % ${PER_ROW}) * ${TEXELS}, id / ${PER_ROW}), 0).z; }
 bool stoneStill(highp sampler2D inst, int id) { return mod(floor(texelFetch(inst, ivec2((id % ${PER_ROW}) * ${TEXELS} + 9, id / ${PER_ROW}), 0).w / 20.0), 2.0) > 0.5; }
 float liftU(highp sampler2D inst, int id) { return texelFetch(inst, ivec2((id % ${PER_ROW}) * ${TEXELS} + 6, id / ${PER_ROW}), 0).x; }
-vec3 stoneRgb(highp sampler2D inst, int id) { return texelFetch(inst, ivec2((id % ${PER_ROW}) * ${TEXELS} + 3, id / ${PER_ROW}), 0).rgb; }
+// Points of light lie on black.
+vec3 stoneRgb(highp sampler2D inst, int id) {
+  vec4 d = texelFetch(inst, ivec2((id % ${PER_ROW}) * ${TEXELS} + 3, id / ${PER_ROW}), 0);
+  return d.w > 49.0 ? vec3(0.0) : d.rgb;
+}
 // mm coordinates of this point on a panel.
 vec2 panelMM(vec4 pan) { return vec2((vP.x - pan.x) * 1000.0, (pan.y - vP.y) * 1000.0); }
 // One picture's mortar at this point. alive is true while a stone of this picture
@@ -1328,7 +1606,111 @@ function programsFor(gl) {
 }
 
 // The programs only some films need are compiled the first time one is drawn.
-const EXTRAS = { brightProg: [QUAD_VS, BRIGHT_FS], spreadProg: [QUAD_VS, SPREAD_FS], glowProg: [GLOW_VS, GLOW_FS] };
+// The stone programs again, for a layer with any piece in another medium.
+const withMedia = (src) => src.replace("#version 300 es\n", "#version 300 es\n#define MEDIA\n");
+const FORMED = `in vec3 vF;
+// Boards that form in place do so along a wave: see frontAt in boards.js.
+uniform vec2 uFoci[${FOCI}];
+uniform vec4 uWave;
+uniform vec2 uSense;
+void formed() {
+  if (uSense.x == 0.0) return;
+  float d = 1e9;
+  for (int i = 0; i < ${FOCI}; i++) d = min(d, length((vF.xy - uFoci[i]) * vec2(1.0, 1.3)));
+  float u = pow(clamp(d / uWave.z, 0.0, 1.0), uWave.w);
+  // In chips about as large as the pieces.
+  vec2 c = floor(vF.xy * 90.0);
+  float jit = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  if ((uSense.y - (uWave.x + u * (uWave.y - uWave.x) + 0.12 * jit)) * uSense.x < 0.0) discard;
+}
+`;
+const BOARD_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aP;
+layout(location=1) in vec3 aN;
+layout(location=2) in float aMade;
+uniform mat4 uVP;
+uniform mat4 uBoard;
+// Where the picture hangs, and how far its scenery is lowered.
+uniform vec3 uHang;
+out vec3 vP;
+out vec3 vN;
+out vec3 vL;
+out vec3 vF;
+flat out int vMade;
+${DOME_GLSL}
+void main() {
+  vP = (uBoard * vec4(aP.xy + uHang.xy, aP.z, 1.0)).xyz - vec3(0.0, uHang.z, 0.0);
+  vN = mat3(uBoard) * aN;
+  vL = aP;
+  vF = vec3(aP.xy + uHang.xy, aP.z);
+  vMade = int(aMade + 0.5);
+  gl_Position = uVP * vec4(uFlat ? vP : roomAt(vP), 1.0);
+}
+`.replace("uniform mat4 uVP;", "uniform mat4 uVP;\nuniform bool uFlat;");
+const BOARD_FS = `#version 300 es
+precision highp float;
+in vec3 vP;
+in vec3 vN;
+in vec3 vL;
+flat in int vMade;
+// The ground the pieces are laid on, and 1; or 0 for a board left as bare wood.
+uniform vec4 uTone;
+out vec4 o;
+${GLSL_COMMON}
+${FORMED}
+vec3 wood(vec2 mm, out float grain) {
+  vec2 q = mm + 9.0 * noised(mm / 90.0).yz;
+  float ring = noised(vec2(q.x / 7.0, q.y / 210.0)).x;
+  float fine = noised(vec2(q.x / 0.9, q.y / 34.0)).x;
+  grain = fine;
+  return mix(vec3(0.50, 0.315, 0.155), vec3(0.66, 0.47, 0.27), ring) * (0.86 + 0.24 * fine);
+}
+void main() {
+  formed();
+  // Where a sliver's two sides meet, their normals can cancel.
+  vec3 N = dot(vN, vN) > 1e-6 ? normalize(vN) : vec3(0.0, 0.0, 1.0), V = normalize(wallward(vP, uEye - roomAt(vP)));
+  vec2 mm = vL.xy * 1000.0;
+  float rough = 0.62, metal = 0.0, ao = 1.0, grain = 0.0;
+  vec3 F0 = vec3(0.04), albedo;
+  if (vMade == 0) {
+    albedo = wood(mm, grain);
+    // Brushed ground, thin enough in places to show the wood.
+    if (uTone.a > 0.5) albedo = mix(albedo, uTone.rgb, 0.8 + 0.15 * noised(vec2(mm.x / 3.0, mm.y / 40.0)).x);
+  } else if (vMade == 1) {
+    // Plies, light and dark by turns as their grain runs across or along the cut.
+    float ply = vL.z * 1000.0 / 1.5, band = step(0.5, fract(ply * 0.5));
+    float f = 1.0 - smoothstep(0.3, 1.0, fwidth(ply));
+    float n = noised(vec2((mm.x + mm.y) / 0.8, floor(ply) * 7.0)).x;
+    albedo = mix(vec3(0.46, 0.29, 0.145), mix(vec3(0.33, 0.185, 0.085), vec3(0.64, 0.45, 0.255), band), f) * (0.85 + 0.25 * n);
+    rough = 0.75;
+  } else if (vMade == 2) {
+    albedo = wood(mm, grain) * 0.9;
+  } else if (vMade == 3) {
+    metal = 1.0;
+    albedo = vec3(0.83, 0.58, 0.24);
+    F0 = albedo;
+    rough = 0.24;
+  } else {
+    metal = 1.0;
+    albedo = vec3(0.35, 0.27, 0.17);
+    F0 = albedo;
+    rough = 0.4;
+  }
+  vec3 col = shade(vP, N, V, albedo, metal, rough, F0, ao, 0.2, 1.0);
+  o = vec4(col.r + col.g + col.b < 1e4 ? max(col, 0.0) : vec3(0.0), 1.0);
+}
+`;
+const BOARD_SHADOW_FS = `#version 300 es
+precision highp float;
+out vec4 o;
+${FORMED}
+void main() { formed(); o = vec4(1.0); }
+`;
+const EXTRAS = {
+  boardProg: [BOARD_VS, BOARD_FS], boardShadowProg: [BOARD_VS, BOARD_SHADOW_FS],
+  mediaProg: [withMedia(TILE_VS), withMedia(TILE_FS)], mediaShadowProg: [withMedia(SHADOW_VS), withMedia(SHADOW_FS)],
+  brightProg: [QUAD_VS, BRIGHT_FS], spreadProg: [QUAD_VS, SPREAD_FS], glowProg: [GLOW_VS, GLOW_FS] };
 function extra(gl, name) {
   const programs = programsFor(gl);
   return (programs[name] ??= program(gl, ...EXTRAS[name]));
@@ -1393,6 +1775,19 @@ function rows(L) {
   }
   const order = new Uint32Array(n).map((_, i) => i).sort((a, b) => d[a * TEXELS * 4 + 1] - d[b * TEXELS * 4 + 1] || a - b);
   return { order, y: Float32Array.from(order, (i) => d[i * TEXELS * 4 + 1]), reach };
+}
+
+// Whether any of a layer's pieces is, or flies in from, something other than stone, or stands
+// on a plane off the wall.
+function hasMedia({ data, count }) {
+  for (let i = 0; i < count; i++) if (data[i * TEXELS * 4 + 15] >= 10 || data[i * TEXELS * 4 + 31] > 5 || data[i * TEXELS * 4 + 35] >= 100) return true;
+  return false;
+}
+// How far off the wall a layer's pieces stand, in metres, where any stands on a plane.
+function depthOf({ data, count }) {
+  let z = 0;
+  for (let i = 0; i < count; i++) if (data[i * TEXELS * 4 + 31] > 5) z = Math.max(z, data[i * TEXELS * 4 + 21], data[i * TEXELS * 4 + 31] / 10000);
+  return z;
 }
 
 // Whether two arrays hold the same bytes, read four at a time where both allow it. It stops
@@ -1465,6 +1860,19 @@ export function createRenderer(gl, opts) {
       return { vao, count: ix.length, per, buffers: [vb, eb] };
     }
 
+    function boardVao(mesh) {
+      const vao = own("VertexArray", gl.createVertexArray());
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, own("Buffer", gl.createBuffer()));
+      gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+      for (const [i, size, at] of [[0, 3, 0], [1, 3, 3], [2, 1, 6]]) {
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, size, gl.FLOAT, false, BOARD_STRIDE * 4, at * 4);
+      }
+      gl.bindVertexArray(null);
+      return { vao, count: mesh.length / BOARD_STRIDE };
+    }
+
     // Pictures cut alike, as copies of one scene are, share one ownership map: a map that is the
     // same, texel for texel, as one already uploaded takes its texture.
     const owners = [];
@@ -1490,6 +1898,9 @@ export function createRenderer(gl, opts) {
       const g = {
         inst: tex(PER_ROW * TEXELS, instH, gl.RGBA32F, gl.RGBA, gl.FLOAT, data, gl.NEAREST, false),
         rows: lists.rows,
+        media: hasMedia(L),
+        depth: Math.max(depthOf(L), ...(L.planes || []).map((p) => p.depth / 1000)),
+        boards: (L.boards || []).map((b) => ({ ...b, ...boardVao(b.mesh) })),
         columns: lists.columns,
         stones: stoneVao(L.count, MESH, order),
         casters: stoneVao(L.count, shadowMesh(), order),
@@ -1682,12 +2093,52 @@ export function createRenderer(gl, opts) {
     // fp: the wall in view, [x0, x1, y0, y1]; stones listed by row or column outside it are
     // skipped. slope: how far the key light throws a shadow sideways for each metre a stone
     // rises, when drawing shadows.
-    function drawStones(prog, layer, geo, vp, t, fp, slope = 0) {
+    // Where a layer's boards stand at t, filled out to as many as the shaders hold.
+    function posesFor(layer, t) {
+      const poses = posesAt(layer, t), all = new Float32Array(PLANES * 16);
+      for (let i = 0; i < PLANES; i++) all.set(poses[i] || poses[0], i * 16);
+      return all;
+    }
+    function drawBoards(layer, vp, t, shadow) {
+      if (!layer.gpu.boards.length) return;
+      const prog = extra(gl, shadow ? "boardShadowProg" : "boardProg"), poses = posesAt(layer, t), slid = shiftAt(layer, t), front = frontAt(layer, t);
       gl.useProgram(prog.p);
       gl.uniformMatrix4fv(prog.u.uVP, false, vp);
+      if (front) {
+        gl.uniform2fv(prog.u.uFoci, front.foci);
+        gl.uniform4fv(prog.u.uWave, front.wave);
+      }
+      gl.uniform1i(prog.u.uFlat, shadow || !dome ? 1 : 0);
+      if (!shadow) setLights(prog, lit);
+      gl.disable(gl.CULL_FACE);
+      for (const b of layer.gpu.boards) {
+        if (shadow && !b.shade) continue;
+        gl.uniformMatrix4fv(prog.u.uBoard, false, poses[b.plane]);
+        gl.uniform3f(prog.u.uHang, layer.world[0] + slid[0], layer.world[1] + slid[1], b.stays ? 0 : loweredAt(layer, t));
+        gl.uniform2f(prog.u.uSense, front && !b.stays ? front.sense : 0, t);
+        if (!shadow) gl.uniform4fv(prog.u.uTone, b.tone ? [...b.tone, 1] : [0, 0, 0, 0]);
+        gl.bindVertexArray(b.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, b.count);
+      }
+      if (!shadow) gl.enable(gl.CULL_FACE);
+    }
+    function drawStones(prog, layer, geo, vp, t, fp, slope = 0) {
+      const shadow = prog === shadowProg;
+      if (layer.gpu.media) prog = extra(gl, shadow ? "mediaShadowProg" : "mediaProg");
+      gl.useProgram(prog.p);
+      if (layer.gpu.media) {
+        gl.uniformMatrix4fv(prog.u.uPlanes, false, posesFor(layer, t));
+        const glows = glowsAt(layer, t);
+        if (!shadow) gl.uniform1fv(prog.u.uGlow, Float32Array.from({ length: PLANES }, (_, i) => glows[i] ?? 1));
+      }
+      if (layer.gpu.media && !shadow) {
+        setLights(prog, lit);
+        gl.uniform1f(prog.u.uEmit, 1.0);
+      }
+      gl.uniformMatrix4fv(prog.u.uVP, false, vp);
       // The key light's shadows are thrown on the flat wall.
-      gl.uniform4fv(prog.u.uDome, prog === shadowProg ? [0, 0, 1, 0] : bent);
-      if (prog === shadowProg) gl.uniform4fv(prog.u.uThrow, thrower);
+      gl.uniform4fv(prog.u.uDome, shadow ? [0, 0, 1, 0] : bent);
+      if (shadow) gl.uniform4fv(prog.u.uThrow, thrower);
       gl.uniform1f(prog.u.uTime, t);
       setPointer(prog.u, t);
       gl.activeTexture(gl.TEXTURE7);
@@ -1722,7 +2173,7 @@ export function createRenderer(gl, opts) {
       }
     }
 
-    let thrower = [0, 0, 0, 0];
+    let thrower = [0, 0, 0, 0], lit = null;
     function lightsAt(t, layers) {
       const C = camMatrices(t, [0, 0]);
       if (dome) wall = layers.reduce((w, l) => [Math.min(w[0], l.world[0]), Math.max(w[1], l.world[0] + l.W / 1000), Math.min(w[2], l.world[1] - l.H / 1000), Math.max(w[3], l.world[1])], [1e9, -1e9, 1e9, -1e9]);
@@ -1733,10 +2184,11 @@ export function createRenderer(gl, opts) {
       const cy = (fp[2] + fp[3]) / 2;
       const kd = rig.keyDir;
       const keyView = lookAt([cx + kd[0], cy + kd[1], kd[2]], [cx, cy, 0], [0, 0, 1]);
+      const deep = Math.max(...layers.map((l) => l.gpu.depth), 0);
       let lx0 = 1e9, lx1 = -1e9, ly0 = 1e9, ly1 = -1e9, lz0 = 1e9, lz1 = -1e9;
       for (const x of [fp[0], fp[1]]) {
         for (const y of [fp[2], fp[3]]) {
-          for (const z of [0, 0.05]) {
+          for (const z of [0, Math.max(0.05, deep)]) {
             const p = xform(keyView, [x, y, z]);
             lx0 = Math.min(lx0, p[0]); lx1 = Math.max(lx1, p[0]);
             ly0 = Math.min(ly0, p[1]); ly1 = Math.max(ly1, p[1]);
@@ -1745,8 +2197,8 @@ export function createRenderer(gl, opts) {
         }
       }
       // Over the wide stretches of a dome the light starts further off, to clear every stone.
-      const keyM = mat4Mul(dome ? ortho(lx0, lx1, ly0, ly1, lz0 - 1, lz1 + 0.1) : ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
-      const L = { eye: C.cam.eye, rig, keyM, keyR: 0.8 / SH, spin: 0, footprint: fp, lamp: opts.lampAt?.() || null };
+      const keyM = mat4Mul(dome ? ortho(lx0, lx1, ly0, ly1, lz0 - 1, lz1 + 0.1) : deep ? ortho(lx0, lx1, ly0, ly1, lz0 - 0.6, lz1 + 0.1) : ortho(lx0, lx1, ly0, ly1, 0.2, 2.5), keyView);
+      const L = { eye: C.cam.eye, rig, keyM, keyR: deep ? Math.max(0.8 / SH, 0.006 / (lx1 - lx0)) : 0.8 / SH, spin: 0, footprint: fp, lamp: opts.lampAt?.() || null };
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.disable(gl.BLEND);
@@ -1758,6 +2210,7 @@ export function createRenderer(gl, opts) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const slope = Math.hypot(kd[0], kd[1]) / Math.max(kd[2], 0.05);
       for (const layer of layers) drawStones(shadowProg, layer, layer.gpu.casters, keyM, t, fp, slope);
+      for (const layer of layers) drawBoards(layer, keyM, t, true);
       // A picture set in front is shaded only by its own stones, never by the stones flying
       // past behind it.
       const front = layers.filter((layer) => layer.scene.front);
@@ -1806,6 +2259,7 @@ export function createRenderer(gl, opts) {
     function renderScene(t, jitter, L, layers, lensOut) {
       const C = camMatrices(t, jitter);
       L.eye = C.cam.eye;
+      lit = L;
       gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fb);
       gl.viewport(0, 0, W, H);
       gl.enable(gl.DEPTH_TEST);
@@ -1820,6 +2274,7 @@ export function createRenderer(gl, opts) {
       setLights(tileProg, L);
       gl.uniform1f(tileProg.u.uEmit, 1.0);
       for (const layer of layers) if (!layer.scene.front) drawStones(tileProg, layer, layer.gpu.stones, C.vp, t, L.footprint);
+      for (const layer of layers) if (!layer.scene.front) drawBoards(layer, C.vp, t, false);
       // The bed covers the footprint of the view.
       const fp = L.footprint;
       gl.bindBuffer(gl.ARRAY_BUFFER, bedBuf);

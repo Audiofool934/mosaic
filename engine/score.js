@@ -55,7 +55,7 @@ export function scoreLandings(layers, { from = 0, to = Infinity, viewAt, seed = 
     let r = 0;
     for (let k = 0; k < 4; k++) r += Math.hypot(d[o + 4 + k * 2], d[o + 5 + k * 2]);
     events.push({
-      kind: 'land', time: d[o + 2], material: NAMES[Math.round(d[o + 15])] || 'glass', size: (r / 4) * Math.SQRT2 * 1000,
+      kind: 'land', time: d[o + 2], material: NAMES[Math.round(d[o + 15] % 10)] || 'glass', size: (r / 4) * Math.SQRT2 * 1000,
       strength: SOFT + (1 - SOFT) * Math.min(1, Math.sqrt((n * RATE) / FULL)), stones: n,
       x: (d[o] - (v.x - v.w / 2)) / v.w, y: (v.y + v.h / 2 - d[o + 1]) / v.h
     });

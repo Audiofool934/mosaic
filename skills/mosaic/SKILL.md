@@ -45,11 +45,12 @@ Do not assume one genre, franchise, aspect ratio, or duration from the example.
 2. Run `inspect <project.json>` for the manifest, then `preview <project.json>` for the actual artwork.
 3. Export a still with `still <project.json> --time 2 --width 1920 --samples 4 --out <output.png>`.
 4. Inspect the rendered image, adjust the scene where needed, and use `render` only when a movie is requested.
+5. For a movie, run `review <project.json> --out <sheet.jpg>` first and fix what it finds, and render a long one with `--pieces <directory>` so that it can stop and go on.
 
 Read [rendering.md](references/rendering.md) before capture, installation, or troubleshooting.
 Preserve meaningful source files and the export receipt alongside the final artwork.
 Use explicit time and seed for exports; export pointer input only through an explicit recorded trace.
-The 65,535-stone limit applies per scene layer; enlarge stones or simplify distant regions if exceeded.
+The 400,000-stone limit applies per scene layer; enlarge stones or simplify distant regions if exceeded.
 Keep region labels within 254 authored regions plus the empty label.
 
 Preview and export share the engine, so do not replace it with a CSS grid or a flat image filter when a command fails.

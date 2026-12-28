@@ -21,6 +21,45 @@ The resulting geometry represents individual stones with thickness and bevels, n
 The frame darkens a little toward its edges, round and measured against its longer side, so a tall frame darkens toward its ends no more than a wide one toward its sides.
 The studio and exports both use this renderer.
 
+## Other media
+
+A picture is cut into pieces that each have a place, a direction, a colour, and a life in time, and stone is one body those pieces can take.
+`config.medium` names another for the whole picture, and a region's own `medium` names one for that region: `paint`, `thread`, `sequin`, `paper`, or `light`.
+It may also be `{ kind, length, width }`, with the length and width counted in the region's stone size.
+`engine/media.js` gives each piece its body: how far it runs along its course, stopping where the course stops, and how it bends there.
+A region's `drift`, in millimetres a second, sends the pieces of a painted, stitched, or lit region along their courses, as a function of time alone.
+Laid paint is drawn on and laid thread is pulled through in place, instead of falling.
+In a flow between two media, a piece leaves as what it was, changes on its way, and lands as what it is.
+`examples/media.json` takes one picture through stone, paint, light, and thread.
+
+A layer with any piece that is not stone is drawn by a second build of the stone programs, with `MEDIA` defined.
+A layer of stone alone is drawn by the programs it always had, so its frames do not change.
+The shadow pass cuts each piece to the same outline as the picture pass.
+Paper is the least finished of them.
+
+## Off the wall
+
+A picture module may export `planes`, a list of `{ name, depth, draw, shade }`.
+Each stands `depth` millimetres off the wall, and the picture is whole behind it, so a camera that moves sees round it.
+A plane is drawn on the panel where it is to be seen from the camera's first key: its pieces are made smaller by as much as its depth brings them nearer.
+With `config.fit: false` planes keep the size they are drawn at instead, as the boards of a real stage do.
+Each is a board, sawn round its drawing by `engine/boards.js`: `thick` and `lip` are its thickness and the bare wood left round the drawing, in millimetres, `bare: true` lays no pieces on it, and `board: false` leaves its pieces with nothing behind them.
+Points of light on a plane hang on wires.
+A board given a pin at `at: [x, y]` turns there by `angle`, clockwise in degrees, turns about the pin's upright by `turn`, and moves by `x` and `y` in millimetres; each takes one number or keys, and `sway: { deg, period, phase }` rocks it.
+`parent` names an earlier plane whose board carries it, so a figure can be jointed.
+`glow` on a plane, or on the config for the wall, sets how bright its points of light are, as one number or keys, and `cue` lists the times at which the lights of a settled plane come on, from left to right.
+A plane that `stays` is not lowered between scenes, for a frame that two pictures share.
+In a flow, boards come up as their picture's pieces set out, and go down as they leave.
+With `boards: "form"` in the flow they are made where they stand instead, just ahead of the pieces landing on them, and the last picture's come apart as its pieces leave.
+A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
+`camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
+`camera.free` lets it look past the panel, at the wall round it.
+A camera that comes nearer than a plane passes through it.
+In a flow, a piece leaves from its own plane and lands on the next picture's.
+`examples/depth.json` is a toy theatre with a jointed heron.
+`examples/theatre.json` is a minute of it set to music: `examples/theatre/score.js` holds the notes, `play.mjs` makes the track from them, and the puppets take their keys from the same notes, so nothing has to be found by listening.
+Where a plane far out of focus passes in front of one in focus, the sharp one shows through the blur, so keep the two apart in the frame.
+
 ## A directed camera
 
 A picture whose config sets `camera: { direct: true }` has no camera keys of its own: `engine/director.js` makes them when the film is built.
@@ -141,7 +180,10 @@ Pictures cut alike, as copies of one scene are, share one map of which stone own
 A picture placed with `at` can flow in from the scene before it and keeps its place; the flow takes in the whole picture, since on a wall the page frames the view rather than the picture's own camera, and the pictures of such a chain are cut in one worker.
 A flow's wave runs out from its `focus`, a point in the incoming picture's millimetres, or from the nearest of a list of them, over `reach` millimetres, three quarters of the view's width unless set.
 With `columns`, a width in millimetres, a flow pairs the stones within each column of the wall, counted from the incoming picture's left edge, so none flies further than its own column; a wall of screens side by side can then flow on every screen at once, each from its own middle, and draw only the screens in view.
+With `rows` too, a height in millimetres counted down from the incoming picture's top, the stones are paired within each cell of that grid, and with `bands: 1` by place alone, so two pictures drawn on the same lines turn into one another where they lie, each stone hopping to a seat beside its own.
 A scene set `front: true` stays in front of every stone flying past it.
+A scene given `move`, a list of `[seconds, x, y]` keys in millimetres from where it is hung, slides over the wall through them: its stones, their shadows, and its mortar move together, so a figure set `front` can cross the pictures under it.
+A region set `raise` seats its stones that many millimetres off the wall, so a picture can stand in relief and throw real shadows; its mortar stays on the wall.
 Where its stones are seated the depth is cleared before they are drawn, it is shaded only by its own stones, and its mortar is laid last; where its stones have not landed yet, or have lifted off, whatever lies under them shows.
 The mortar is drawn once for each pair of pictures, the newest two last, and a later pair covers an earlier one only where it has a stone or a seat, so a wall of more than two pictures keeps every picture's mortar.
 `createMosaic(canvas, { loop: [from, to] })` plays on from `to` at `from` until paused.
@@ -153,6 +195,7 @@ A flow can lift its stones on its own clock: with `rise: [from, to, mm]` the out
 A view that jumps half its width or more from one frame to the next has been cut, not slid, so the pointer's trail starts again from it.
 `fov` narrows the lens, so the camera stands back and looks straight at every part of a long, low panel, and `fringes: false` drops the lens's colour fringes.
 `coat` sets the colour of the bare bed, which shows wherever no stone has been set yet, or a stone has come off its bed.
+A project can name it too, as `"coat": "#rrggbb"` in its manifest, so a film rendered from the command line has it; the option, where given, comes first.
 A browser may take back a canvas's WebGL context, as a phone short of memory does, and never restore it, and a canvas that has lost its context draws no more.
 `contextLost(canvas)` says whether that has happened to the context a mosaic drew with on that canvas, so a page can draw on a fresh canvas instead.
 `releaseContext(canvas)` gives the context back once a page is done with the canvas, since a browser keeps only so many.
@@ -230,6 +273,25 @@ Nothing is drawn while the stones are still: a column of rooms rests once laid, 
 Images imported through that studio are processed locally.
 An application that loads remote image URLs still needs the server's normal cross-origin permission to read those images.
 
+## A dome
+
+A project's `dome` bends its wall into the inside of a sphere: `at` is the crown, as `[x, y]` on the wall in millimetres, and `radius` is the sphere's, in millimetres too.
+Everything is still worked out on the flat wall: the cut of the stones, their poses, their flights, and every shadow.
+Only then is the space in front of the wall mapped into the room, by a reflection in the wall and an inversion about the point opposite the crown (`engine/dome.js` on the page, `DOME_GLSL` in the shaders).
+The map keeps every angle, so a stone keeps its shape and its bevels, and a straight flight in front of the wall becomes an arc across the room.
+Its scale grows away from the crown, to twice as large on the wall at the horizon as in the room, so a picture for a dome gives its regions a `ramp` from the crown outward to keep its stones one size.
+Without a `dome` the map leaves every position as it is.
+
+In a dome the film has one camera and one set of lights, and both have places in the room: an azimuth in degrees, turning right as seen from the middle; an altitude, 90 at the crown; and how far out, as a share of the radius.
+`dome.camera` keys what the camera looks at (`look`), where it stands (`eye`), and how wide it sees (`fov`), with `roll`, `aperture`, and `focus`.
+The project's own `light` replaces its pictures', and its `points` move by keys; the first point that `casts` throws the shadows of the stones, drawn on the flat wall from where it stands in front of it.
+A point's `glow` draws the light itself, and the project's `bloom` spreads what is brighter than its `floor`.
+
+A picture can say itself when each stone lands: `config.lay({ x, y, region, seed, line })` returns `at`, and, for a stone that flies out of the light, `from` as `[x, y, height]` in the picture's millimetres and `launch`.
+A scene that goes out with `"type": "gather"` has every stone drawn off the wall into the place `to`, when `config.leave` says or in a wave from there, and the wall is left bare with its drawing on it.
+A picture's `lay` and `leave` are used where the picture is cut and are not handed over from a worker.
+A film can have up to 400,000 stones in a picture.
+
 ## Reproducible frames and live input
 
 Exported frames are evaluated from explicit time, source, seed, and render settings.
@@ -245,6 +307,7 @@ A picture's config can set `insets`, squares as `[x, y, w, h]` in its millimetre
 A stone in an inset answers only the stretch of the pointer's path that belongs to its inset, in a curl whose radius is three tenths of the inset's shorter side, and any other stone only the stretch clear of every inset.
 A point of the path belongs to the nearest inset within its curl's reach, so a hand moving among insets set close together moves only the nearest, and the wall round them stays still.
 `seek(time)` pauses live playback and clears unrecorded pointer input.
+A film can carry a touch of its own: `"touch": { "radius", "path" }` in its manifest is a path over the wall on the film's clock, as `[seconds, x, y, strength]` samples in the wall's millimetres, and the stones answer it wherever no pointer is on them, in a seek, an export, and a film playing, so something can move under the stones of a rendered film.
 An explicit pointer state or recorded trace can be passed when interaction is part of a reproducible render.
 Stone rendering and shadow rendering use the same movement transform.
 A stone the pointer lifts casts less shadow the higher it rises, and none once it is fully up, so no shade gathers round the hand; stones that rise and fly in a flow keep their shadows.
@@ -254,11 +317,26 @@ Different drivers can differ in rasterization and floating-point rounding, so a 
 
 ## Tools and skill
 
-`tools/cli.mjs` exposes `init`, `import`, `inspect`, `preview`, `still`, and `render`.
+`tools/cli.mjs` exposes `init`, `import`, `music`, `inspect`, `preview`, `review`, `still`, and `render`.
 Initialization creates a project manifest and editable scene source.
 Import copies an image into a new project with `examples/photo/photo.js`, a picture function that analyses it in the browser, and sets the manifest's band to the image's upright shape, read from its header.
 Preview serves the project to a browser, while capture evaluates the same engine at explicit times.
 MP4 encoding uses a separately installed FFmpeg executable.
+
+`render --pieces <directory>` draws a long film in pieces of `--piece` seconds (20), `--workers` of them at a time (1), and joins them without encoding them again.
+Each piece loads only the scenes it shows, so a film of many scenes never has to fit in a page at once.
+A piece is kept for the next run only while everything it was drawn from is unchanged: the engine and the capture tools, the size and samples, the film's own look and onsets, the scenes it is built from and the one after them, and the hash of every project file its page asked for.
+The page's own requests give that list of files, so a change to one picture's module draws again only the pieces that show it, and a change to a module they all share draws them all.
+Each piece is checked against its receipt before it is kept, so a damaged one is drawn again.
+The pieces are silent; their receipts hold the landings heard in them, and the sound is mixed once over the whole film, so it has no seams and is the same as in a render without pieces.
+The browser's version is not part of the check, so empty the directory after changing browser or graphics driver.
+The directory needs about as much space as the film, and can be deleted once the film is done.
+
+`review` draws a frame every `--every` seconds (0.25) at 320 pixels wide with one sample, and measures its light.
+It reports frames with a fifth of the picture all but white or a mean light above three quarters, stretches of black of half a second or more, and changes of a twenty-fifth or more of the full range of light from one frame to the next.
+Where two of its frames differ in light it halves the frames between them towards the larger change, so a jump is told from a fade and named to the frame.
+A flash that comes and goes wholly between two of its frames is missed; a smaller `--every` finds it.
+It judges light alone, and what it reports may be meant.
 
 The source skill lives in `skills/mosaic/`.
 Its wrapper first checks for `assets/runtime/tools/cli.mjs` inside an installed bundle, then falls back to the checkout while developing the skill.
@@ -302,7 +380,7 @@ Tests compare generated files with their canonical sources, verify notice inclus
 
 ## Limits and verification
 
-Keep scene layers below 65,536 stones and authored pictures within 254 named regions.
+Keep scene layers within 400,000 stones and authored pictures within 254 named regions.
 The engine rejects oversized working rasters and requires WebGL2 with the floating-point framebuffer features used by the renderer.
 Image conversion approximates colors and boundaries; it does not identify semantic objects or maintain coherence across video frames.
 

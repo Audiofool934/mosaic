@@ -33,3 +33,24 @@ test("a flow paired within columns flies every stone within its own column, out 
   const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
   assert.ok(mean(near) < mean(far) - 0.3, `stones by a focus landed at ${mean(near).toFixed(2)} s on average, those far from both at ${mean(far).toFixed(2)} s`);
 });
+
+test("a flow paired within columns and rows flies every stone within its own cell", async () => {
+  // A checkerboard turns into a ramp where it lies, in cells 80 millimetres square.
+  const options = { maxDimension: 96, width: 320, stoneSize: 10, paletteSize: 6, seed: 3 };
+  const checks = analyzeImage(fixture(96, 54, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [25, 58, 90, 255] : [224, 175, 99, 255]), options);
+  const ramp = analyzeImage(fixture(96, 54, (x, y) => [x * 2.5, 60 + y * 3, 255 - x * 2.5, 255]), options);
+  const film = await loadFilm({ version: 1, fps: [60, 1], frames: 240, band: [320, 180], scenes: [
+    { id: "checks", picture: checks, start: 0, end: 3, at: [0, 0], in: { type: "settled" } },
+    { id: "ramp", picture: ramp, start: 1, end: 4, at: [0, 0], in: { type: "flow", launch: [1, 1.5], land: [1.6, 3], focus: [160, 90], reach: 200, columns: 80, rows: 80 } }
+  ] });
+  const B = film.layers.find((L) => L.scene.id === "ramp"), d = B.data;
+  let flew = 0;
+  for (let i = 0; i < B.count; i++) {
+    const o = i * 40;
+    if (d[o + 30] >= 1e5) continue;
+    flew++;
+    assert.equal(Math.floor(d[o + 28] / 0.08), Math.floor(d[o] / 0.08), "a stone flew in from another column");
+    assert.equal(Math.floor(-d[o + 29] / 0.08), Math.floor(-d[o + 1] / 0.08), "a stone flew in from another row");
+  }
+  assert.ok(flew > B.count * 0.8, `only ${flew} of ${B.count} stones flew in`);
+});

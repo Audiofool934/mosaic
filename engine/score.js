@@ -5,11 +5,12 @@
 // film's stones, a time range and a seed alone, so a film sounds the same every time it is
 // rendered, and the stones heard in a part of it are those heard there in the whole.
 import { MATERIALS } from './picture.js';
+import { TEXELS } from './renderer.js';
 import { hash3 } from './util.js';
 
 const NAMES = Object.fromEntries(Object.entries(MATERIALS).map(([name, id]) => [id, name]));
 // The floats of one stone, as timeline.js packs them.
-const STRIDE = 40;
+const STRIDE = TEXELS * 4;
 // At most RATE stones a second are heard, as under the pointer. A pour of FULL stones a second
 // or more is heard at full strength, and a single stone at SOFT of it.
 export const RATE = 60;
@@ -33,14 +34,16 @@ export function scoreLandings(layers, { from = 0, to = Infinity, viewAt, seed = 
     return views.get(m);
   };
   layers.forEach((L, layer) => {
-    const d = L.data;
+    // A stone draws its lot by its scene's place in the film, so a part of a film, which is
+    // built from its own scenes alone, hears the stones that the whole film hears there.
+    const d = L.data, scene = L.scene?.index ?? layer;
     for (let i = 0; i < L.count; i++) {
       const o = i * STRIDE, T = d[o + 2];
       // Heard: a stone that lands within the range, falls onto the wall, and stays on it.
       if (!(T >= from && T < to) || d[o + 23] < SET || d[o + 24] <= T) continue;
       const m = Math.floor(T * RATE), v = seen(m);
       if (Math.abs(d[o] - v.x) > v.w / 2 || Math.abs(d[o + 1] - v.y) > v.h / 2) continue;
-      const lot = hash3(i, layer, seed), at = moments.get(m);
+      const lot = hash3(i, scene, seed), at = moments.get(m);
       if (!at) moments.set(m, { n: 1, layer, stone: i, lot });
       else if (++at.n && lot < at.lot) { at.layer = layer; at.stone = i; at.lot = lot; }
     }
@@ -52,7 +55,7 @@ export function scoreLandings(layers, { from = 0, to = Infinity, viewAt, seed = 
     let r = 0;
     for (let k = 0; k < 4; k++) r += Math.hypot(d[o + 4 + k * 2], d[o + 5 + k * 2]);
     events.push({
-      kind: 'land', time: d[o + 2], material: NAMES[Math.round(d[o + 15])] || 'glass', size: (r / 4) * Math.SQRT2 * 1000,
+      kind: 'land', time: d[o + 2], material: NAMES[Math.round(d[o + 15] % 10)] || 'glass', size: (r / 4) * Math.SQRT2 * 1000,
       strength: SOFT + (1 - SOFT) * Math.min(1, Math.sqrt((n * RATE) / FULL)), stones: n,
       x: (d[o] - (v.x - v.w / 2)) / v.w, y: (v.y + v.h / 2 - d[o + 1]) / v.h
     });

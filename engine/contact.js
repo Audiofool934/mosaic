@@ -105,7 +105,7 @@ export function createContacts() {
       if (!found) continue;
       const [L, i] = found, d = L.data, o = i * STRIDE;
       events.push({
-        kind: 'touch', material: NAMES[Math.round(d[o + 15])] || 'glass', size: stonesOf(L).size[i], strength, delay: u * touch.dt,
+        kind: 'touch', material: NAMES[Math.round(d[o + 15] % 10)] || 'glass', size: stonesOf(L).size[i], strength, delay: u * touch.dt,
         x: (d[o] - (view.x - view.w / 2)) / view.w, y: (view.y + view.h / 2 - d[o + 1]) / view.h
       });
     }

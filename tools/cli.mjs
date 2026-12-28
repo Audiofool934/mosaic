@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateProject } from '../engine/project.js';
@@ -14,6 +14,8 @@ export const HELP = `mosAIc - physical mosaic artwork for people and agents
   mosaic inspect [project.json]
   mosaic still [project.json] [--time 2] [--width 1920] [--samples 4] [--out output/still.png]
   mosaic render [project.json] [--from 0] [--to <all frames>] [--width 1920] [--samples 4] [--sound] [--out output/video.mp4]
+               [--pieces <directory>] [--piece 20] [--workers 1]
+  mosaic review [project.json] [--from 0] [--to <all frames>] [--width 320] [--every 0.25] [--out output/review.jpg]
 
 The default project is examples/nocturne.json.
 import makes a project of a PNG, JPEG, WebP, or GIF; --material is glass, stone, or gold, and --direct gives it a camera that tours its subjects.
@@ -21,12 +23,15 @@ Video frame ranges are inclusive at --from and exclusive at --to; render draws e
 music makes a film of a track, its stones landing on the track's onsets; a WAV file needs no ffmpeg, any other format does.
 A film is silent unless --sound is given: then its stones are heard as they land, each in the voice of its material, with its track if it has one.
 Exports are always fresh and refuse to overwrite existing files.
+For a long film, --pieces draws it in pieces of --piece seconds kept in a directory, --workers of them at a time, and joins them.
+Run the same command again after a stop or a change: only pieces that are missing, or whose scenes or files have changed, are drawn.
+review looks a film over in small frames before a render: it reports frames that are too bright, sudden jumps in light, and black stretches, and lays out the film on one sheet.
 Preview, init, import, and inspect need only Node 20+.
-Capture also needs npm ci, Chromium, and ffmpeg for video.
+Capture and review also need npm ci and Chromium, and a render needs ffmpeg.
 Set MOSAIC_BROWSER to an installed Chromium executable, or run npx playwright-core install chromium.
 `;
 
-const OPTIONS = { init: [], import: ['material', 'stone-size'], music: [], preview: ['port'], inspect: [], still: ['time', 'width', 'samples', 'out'], render: ['from', 'to', 'width', 'samples', 'out'] };
+const OPTIONS = { init: [], import: ['material', 'stone-size'], music: [], preview: ['port'], inspect: [], still: ['time', 'width', 'samples', 'out'], render: ['from', 'to', 'width', 'samples', 'out', 'pieces', 'piece', 'workers'], review: ['from', 'to', 'width', 'every', 'out'] };
 // Options that take no value.
 const FLAGS = { import: ['direct'], render: ['sound'] };
 
@@ -93,7 +98,7 @@ export async function inspectProject(projectFile) {
     if (/^[a-z][a-z\d+.-]*:/i.test(src) || src.startsWith('/')) throw new Error('music: use a relative local track path.');
     const relative = path.relative(path.dirname(file), path.resolve(path.dirname(file), src));
     if (relative.startsWith('..' + path.sep) || relative === '..') throw new Error('music: the track must be inside the project directory.');
-    try { await readFile(path.resolve(path.dirname(file), src)); }
+    try { await access(path.resolve(path.dirname(file), src)); }
     catch { throw new Error(`music: track not found: ${src}`); }
   }
   return { file, project, metadata: {
@@ -111,10 +116,19 @@ export function captureOptions(args, project) {
     const time = numeric(args.time, Math.min(2, lastTime), 'time', 0, lastTime);
     return { kind: 'still', width, samples, time, out: path.resolve(args.out || 'output/still.png') };
   }
+  if (!args.pieces && (args.piece !== undefined || args.workers !== undefined)) throw new Error('--piece and --workers need --pieces <directory>.');
   if (width % 2) throw new Error('Video width must be even for H.264.');
   const from = numeric(args.from, 0, 'from', 0, project.frames - 1, true);
   const to = numeric(args.to, project.frames, 'to', from + 1, project.frames, true);
-  return { kind: 'render', width, samples, from, to, sound: Boolean(args.sound), out: path.resolve(args.out || 'output/video.mp4') };
+  return { kind: 'render', width, samples, from, to, sound: Boolean(args.sound), out: path.resolve(args.out || 'output/video.mp4'),
+    ...(args.pieces && { pieces: path.resolve(args.pieces), seconds: numeric(args.piece, 20, 'piece', 1, 600), workers: numeric(args.workers, 1, 'workers', 1, 8, true) }) };
+}
+
+export function reviewOptions(args, project) {
+  const from = numeric(args.from, 0, 'from', 0, project.frames - 1, true);
+  const out = path.resolve(args.out || 'output/review.jpg');
+  if (!/\.jpe?g$/i.test(out)) throw new Error('The review sheet must end in .jpg.');
+  return { width: numeric(args.width, 320, 'width', 64, 1280, true), every: numeric(args.every, 0.25, 'every', 0.01, 60), from, to: numeric(args.to, project.frames, 'to', from + 1, project.frames, true), out };
 }
 
 // Quotes a path for a shell only where it needs it, so a printed command can be pasted.
@@ -248,7 +262,7 @@ export async function musicProject(track, directory) {
   let heard;
   try { heard = await readTrack(track); }
   catch (error) { throw new Error(`Cannot read track ${path.basename(track)}: ${error.message}`); }
-  if (!(heard.duration >= 2 && heard.duration <= 1200)) throw new Error('A track must last from two seconds to twenty minutes.');
+  if (!(heard.duration >= 2 && heard.duration <= 7200)) throw new Error('A track must last from two seconds to two hours.');
   const onsets = findOnsets(heard.samples, heard.rate);
   const destination = await scaffold(directory);
   // The page plays WAV, MP3, and Ogg from the preview server; other formats are heard in a render.
@@ -307,14 +321,14 @@ export async function main(argv = process.argv.slice(2)) {
     process.on('SIGINT', stop); process.on('SIGTERM', stop);
     return;
   }
-  const options = captureOptions(args, project);
-  const { capture } = await import('./capture.mjs');
+  const reviewing = args.command === 'review', options = reviewing ? reviewOptions(args, project) : captureOptions(args, project);
+  const run = reviewing ? (await import('./review.mjs')).review : options.pieces ? (await import('./pieces.mjs')).renderPieces : (await import('./capture.mjs')).capture;
   const abort = new AbortController();
   const stop = () => abort.abort(new Error('Capture interrupted.'));
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
-    const result = await capture({ ...options, projectFile: file, project, signal: abort.signal, onProgress: line => console.log(line) });
-    console.log(`Wrote ${result.out}\nReceipt: ${result.receipt}`);
+    const result = await run({ ...options, projectFile: file, project, signal: abort.signal, onProgress: line => console.log(line) });
+    console.log(`${reviewing ? result.summary + '\n' : ''}Wrote ${result.out}\n${reviewing ? 'Measurements' : 'Receipt'}: ${result.receipt}`);
   } finally {
     process.off('SIGINT', stop); process.off('SIGTERM', stop);
   }

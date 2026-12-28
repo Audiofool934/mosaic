@@ -1,3 +1,5 @@
+import { PLANES, boardMesh, placed, posesAt } from "./boards.js";
+import { MEDIA, bodyCorners, mediumOf, shapeMedia } from "./media.js";
 import { readProject } from "./project.js";
 // The director. A film is a list of scenes on one clock (shots/film-N.json); each scene
 // is a picture, a layer of stones on the one wall. A scene comes in laid from the bare
@@ -5,15 +7,19 @@ import { readProject } from "./project.js";
 // one. It can go out by falling. Everything is decided once, at load, so that seek(t)
 // is a pure function of t.
 import { direct, subjectsOf, tour } from "./director.js";
+import { domeCamera, domeOf, placeIn, wallAt } from "./dome.js";
 import { loadPicture } from "./picture.js";
 import { tessellate } from "./tessellate.js";
-import { FLAG_STILL, FLAG_TYPE, drawLists, lightDir } from "./renderer.js";
+import { FLAG_PLANE, FLAG_SHADELESS, FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
 import { clamp, clamp01, edt, fbm, hash, hexRgb, lerp, monotone, noise1, smoothstep, strSeed, toLinear } from "./util.js";
 
 export const FOVY = (24 * Math.PI) / 180;
 
 const MAT = { GOLD: 1, SILVER: 2, MARBLE: 3, BASALT: 4, LIMESTONE: 6, TERRACOTTA: 7 };
 const NEVER = 1e6;
+// The floats of one stone, as the renderer reads them.
+const STRIDE = TEXELS * 4;
+const MOST = 400000;
 
 function linHex(hex) {
   return hexRgb(hex).map(toLinear);
@@ -245,25 +251,32 @@ function cameraPath(cfg, panelW, panelH, aspect) {
   const Y = keys.length > 1 ? monotone(keys.map((k) => [k.t, k.y])) : () => keys[0].y;
   const Wl = keys.length > 1 ? monotone(keys.map((k) => [k.t, Math.log(k.w)])) : () => Math.log(keys[0].w);
   const tilt = keyed(cam.tilt, 0);
+  const orbit = keyed(cam.orbit, 0);
   // The view never leaves the panel: the width is capped to what the panel can fill,
   // and the centre is held far enough from every edge. A tilted view reaches further
   // up and down the wall, so its height is padded by the tilt.
+  // A free camera may look past the panel, at the wall round it.
+  if (cam.free) return { X, Y, W: (t) => Math.exp(Wl(t)), ...rest() };
   const view = (t) => {
     const k = 1 + 1.6 * Math.sin((Math.abs(tilt(t)) * Math.PI) / 180);
-    const w = Math.min(Math.exp(Wl(t)), panelW / 1.04, (panelH * aspect) / (k * 1.04));
-    const hw = (w / 2) * 1.04;
+    const side = 1 + 1.6 * Math.sin((Math.abs(orbit(t)) * Math.PI) / 180);
+    const w = Math.min(Math.exp(Wl(t)), panelW / (side * 1.04), (panelH * aspect) / (k * 1.04));
+    const hw = (w / 2) * side * 1.04;
     const hh = (w / aspect / 2) * k * 1.04;
     return { x: clamp(X(t), hw, panelW - hw), y: clamp(Y(t), hh, panelH - hh), w };
   };
-  return {
-    X: (t) => view(t).x, Y: (t) => view(t).y, W: (t) => view(t).w,
+  return { X: (t) => view(t).x, Y: (t) => view(t).y, W: (t) => view(t).w, ...rest() };
+  function rest() { return {
     tilt,
     yaw: keyed(cam.yaw, 0),
     roll: keyed(cam.roll, 0),
+    // How far the camera has gone round the picture to its right, in degrees, and how far off
+    // the wall it is focused, in millimetres.
+    orbit, focus: keyed(cam.focus, 0),
     focusShift: cam.focusShift || 0,
     aperture: cam.aperture,
     drift: cam.drift === undefined ? 0.005 : cam.drift
-  };
+  }; }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,10 +288,17 @@ function toWorld(layer, x, y) {
   return [layer.world[0] + x / 1000, layer.world[1] - y / 1000];
 }
 
+// How far a flying piece turns, and, when it leaves or lands off the wall, the depth it leaves
+// from: tens count whole millimetres from one, over a turn of less than five.
+function turned(t) {
+  const turn = t.dAng || 0;
+  return t.depth || t.srcDepth ? turn + 10 * (1 + Math.round((t.srcDepth || 0) * 1000)) : turn;
+}
+
 function buildInstances(layer, aspect) {
   const tiles = layer.tiles;
   const n = tiles.length;
-  const data = new Float32Array(n * 40);
+  const data = new Float32Array(n * STRIDE);
   for (let i = 0; i < n; i++) {
     const t = tiles[i];
     const c = Math.cos(t.ang);
@@ -291,6 +311,7 @@ function buildInstances(layer, aspect) {
       area += a[0] * b[1] - b[0] * a[1];
     }
     if (area < 0) pts = pts.reverse();
+    if (t.body) pts = bodyCorners(t);
     const s = Math.min(t.a, t.b);
     const st = t.stone;
     const mat = st.mat;
@@ -302,25 +323,29 @@ function buildInstances(layer, aspect) {
     const tiltAmp = mat === MAT.GOLD || mat === MAT.SILVER ? 0.085 : mat === MAT.MARBLE ? 0.022 : stone ? 0.03 : 0.045;
     const tx = (hash(i, 11) - 0.5) * 2 * tiltAmp;
     const ty = (hash(i, 13) - 0.5) * 2 * tiltAmp;
-    const lift = (clamp(0.24 * thick * 1000, 0.9, 1.8) + (hash(i, 17) - 0.5) * 0.4) / 1000;
+    const lift = (clamp(0.24 * thick * 1000, 0.9, 1.8) + (hash(i, 17) - 0.5) * 0.4) / 1000 + (t.raise || 0);
     const camDist = layer.cam.W(t.T) / 1000 / (2 * Math.tan(FOVY / 2) * aspect);
+    // A stone that flies out of the film's light sets out from its place over the wall.
+    const lit = t.from ? toWorld(layer, t.from[0], t.from[1]) : null;
     const drop = (1.6 * s / 1000 + 0.014 * camDist) * (0.8 + 0.4 * hash(i, 19)) * (t.dropK || 1);
     const fall = (t.fall || 0.3) * (0.85 + 0.3 * hash(i, 23));
     const [X, Y] = toWorld(layer, t.x, t.y);
-    const src = t.src || [X, Y];
+    const src = lit || t.src || [X, Y];
     const sLin = t.srcLin || lin;
     const flags = t.flags || 0;
     const exitDur = clamp(t.exitDur === undefined ? 0.45 : t.exitDur, 0, 9.99);
-    const o = i * 40;
+    const o = i * STRIDE;
     data.set([X, Y, t.T, t.seed], o);
     data.set([pts[0][0], pts[0][1], pts[1][0], pts[1][1]], o + 4);
     data.set([pts[2][0], pts[2][1], pts[3][0], pts[3][1]], o + 8);
-    data.set([lin[0], lin[1], lin[2], mat], o + 12);
-    data.set([thick, bevel, tx, ty], o + 16);
-    data.set([st.emit || 0, lift, drop, fall], o + 20);
-    data.set([t.U === undefined ? NEVER : t.U, t.exitAng || 0, t.exitV || 0, t.entryAng === undefined ? 1000 : t.entryAng], o + 24);
-    data.set([src[0], src[1], t.launch === undefined ? NEVER : t.launch, t.dAng || 0], o + 28);
-    data.set([sLin[0], sLin[1], sLin[2], t.srcEmit || 0], o + 32);
+    data.set([lin[0], lin[1], lin[2], mat + 10 * (t.medium || 0)], o + 12);
+    // A piece that is not stone is thin, and keeps the bend of its course where a stone keeps
+    // its bevel, in turns of its path for each metre, with y up.
+    data.set(t.body ? [0.0003, -t.body.bend * 1000, t.body.drift ? t.body.drift / 1000 : tx, t.body.drift ? 9 : ty] : [thick, bevel, tx, ty], o + 16);
+    data.set([st.emit || 0, t.body ? t.body.lift / 1000 + (t.raise || 0) : lift, drop, fall], o + 20);
+    data.set([t.U === undefined ? NEVER : t.U, t.exitAng || 0, t.exitV || 0, lit ? t.from[2] / 1000 : t.entryAng === undefined ? 1000 : t.entryAng], o + 24);
+    data.set([src[0], src[1], t.launch === undefined ? NEVER : t.launch, turned(t)], o + 28);
+    data.set([sLin[0], sLin[1], sLin[2], (t.srcEmit || 0) + 100 * (t.srcMedium || 0)], o + 32);
     data.set([t.ignite === undefined ? -NEVER : t.ignite, t.extinguish === undefined ? NEVER : t.extinguish, t.ripple || 0, flags * 10 + exitDur], o + 36);
   }
   return data;
@@ -447,13 +472,14 @@ function bedData(layer) {
       for (const e of lines[idx]) d = Math.max(d, e[0] * px + e[1] * py + e[2]);
       const o = i * 4;
       dst[o] = idx & 255;
-      dst[o + 1] = idx >> 8;
+      dst[o + 1] = (idx >> 8) & 255;
+      dst[o + 3] = 255 - (idx >> 16);
       dst[o + 2] = clamp(Math.round(Math.max(0, d) * 48), 0, 255);
     }
   });
   // Slivers no stone claimed, at the edges of thin regions, take the mortar of the nearest
   // stone, so bare plaster does not show through the finished wall in a stair of specks.
-  const free = (i) => own[i * 4] === 255 && own[i * 4 + 1] === 255;
+  const free = (i) => own[i * 4] === 255 && own[i * 4 + 1] === 255 && own[i * 4 + 3] === 255;
   let gaps = [];
   for (let i = 0; i < N; i++) if (label[i] && free(i)) gaps.push(i);
   for (let pass = 0; pass < 6 && gaps.length; pass++) {
@@ -462,7 +488,7 @@ function bedData(layer) {
       const x = i % GW;
       for (const j of [x > 0 ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) {
         if (j < 0 || j >= N || free(j)) continue;
-        found.push(i, own[j * 4] + 256 * own[j * 4 + 1]);
+        found.push(i, own[j * 4] + 256 * own[j * 4 + 1] + 65536 * (255 - own[j * 4 + 3]));
         break;
       }
     }
@@ -473,7 +499,8 @@ function bedData(layer) {
       let d = -1e9;
       for (const e of lines[idx]) d = Math.max(d, e[0] * px + e[1] * py + e[2]);
       own[o] = idx & 255;
-      own[o + 1] = idx >> 8;
+      own[o + 1] = (idx >> 8) & 255;
+      own[o + 3] = 255 - (idx >> 16);
       own[o + 2] = clamp(Math.round(Math.max(0, d) * 48), 0, 255);
     }
     gaps = gaps.filter(free);
@@ -485,6 +512,19 @@ function bedData(layer) {
 // Loading a film.
 // ---------------------------------------------------------------------------
 
+// The places in a film's list of the scenes that a stretch of it, in seconds, is built from:
+// those that touch it, and the one each flow comes from.
+export function scenesFor(scenes, from, to) {
+  const want = new Set();
+  scenes.forEach((s, i) => {
+    if (s.end >= from - 0.1 && s.start <= to + 0.1) {
+      want.add(i);
+      if (s.in && s.in.type === "flow" && i > 0) want.add(i - 1);
+    }
+  });
+  return want;
+}
+
 export async function loadFilm(source, opts = {}) {
   const { table, baseURL } = await readProject(source, opts.baseURL);
   const fps = table.fps[0] / table.fps[1];
@@ -494,15 +534,8 @@ export async function loadFilm(source, opts = {}) {
   const t1 = opts.to === undefined ? table.frames / fps : opts.to / fps;
   const log = opts.log || (() => {});
 
-  // Which scenes to build: those that touch the range, and the one a flow comes from.
   const scenes = table.scenes.map((s, i) => Object.assign({}, s, { index: i }));
-  const want = new Set();
-  scenes.forEach((s, i) => {
-    if (s.end >= t0 - 0.1 && s.start <= t1 + 0.1) {
-      want.add(i);
-      if (s.in && s.in.type === "flow" && i > 0) want.add(i - 1);
-    }
-  });
+  const want = scenesFor(scenes, t0, t1);
 
   for (const s of scenes) {
     film.scenes.push(s);
@@ -524,7 +557,10 @@ export async function loadFilm(source, opts = {}) {
         // World y runs up the wall, panel y down it.
         return [rip.dir[0] / l, -rip.dir[1] / l, (2 * Math.PI) / (rip.wavelength / 1000), (2 * Math.PI * (rip.speed / 1000)) / (rip.wavelength / 1000)];
       })() : [1, 0, 0, 0],
-      timing: { base: T.timing }
+      timing: { base: T.timing },
+      // A scene set `move` slides over the wall: its place at each time, as offsets from where
+      // it is hung, in world metres.
+      move: s.move ? s.move.map(([t, x, y]) => [t, x / 1000, -y / 1000]) : null
     };
     const tiles = T.tiles.slice();
     const owners = [{ owner: T.cells.owner, stones: T.cells.stoneCount, bySi: null, offset: 0, tiles: T.tiles }];
@@ -542,8 +578,52 @@ export async function loadFilm(source, opts = {}) {
       owners.push({ owner: A.cells.owner, stones: A.cells.stoneCount, bySi: null, offset, tiles: A.tiles, crop: c });
       arrivals.push({ a, tiles: A.tiles });
     }
-    // The bed's ownership texture reserves 65535 for an empty patch.
-    if (tiles.length > 65535) throw new Error(`${s.id}: ${tiles.length} stones exceed the bed's 65535-stone limit; enlarge the background stones.`);
+    // A plane's pieces are made smaller by as much as its depth brings them nearer, about where
+    // the camera first looks, so from there the picture is seen as it was drawn. With config.fit false they keep the size
+    // they are drawn at, as the boards of a real stage do.
+    const planes = [], boards = [];
+    layer.planes = [];
+    layer.glow = cfg.glow;
+    if ((pic.planes || []).length >= PLANES) throw new Error(`${s.id}: at most ${PLANES - 1} planes.`);
+    const solid = pic.regions.map((r) => (r && mediumOf(pic, r)?.code !== MEDIA.light ? 1 : 0));
+    solid[0] = 0;
+    for (const a of pic.planes || []) {
+      const c = a.crop, home = [layer.cam.X(s.start), layer.cam.Y(s.start)];
+      const dist = layer.cam.W(s.start) / (2 * Math.tan(FOVY / 2) * aspect), k = cfg.fit === false ? 1 : 1 - a.depth / dist;
+      if (k < 0.05) throw new Error(`${s.id}: the plane ${a.name} is behind the camera; it first stands ${Math.round(dist)} mm off the wall.`);
+      const A = tessellate(Object.assign({}, pic, { GW: c.GW, GH: c.GH, W: c.W, H: c.H, ox: c.ox, oy: c.oy, label: a.label, color: a.color, seed: strSeed(a.name) }));
+      for (const t of A.tiles) {
+        t.x = home[0] + (t.x + c.ox - home[0]) * k;
+        t.y = home[1] + (t.y + c.oy - home[1]) * k;
+        t.quad = t.quad.map(([u, v]) => [u * k, v * k]);
+        t.a *= k; t.b *= k; t.arc *= k;
+        t.plane = a.name;
+        t.flags = (a.shade ? 0 : FLAG_SHADELESS) + FLAG_PLANE * (layer.planes.length + 1);
+        t.depth = a.depth / 1000;
+      }
+      if (a.bare) A.tiles.length = 0;
+      for (const t of A.tiles) tiles.push(t);
+      planes.push(A.tiles);
+      const at = (x, y) => [home[0] + (x - home[0]) * k, home[1] + (y - home[1]) * k];
+      // One wire to each light, though a light may be a few pieces.
+      const lights = [];
+      for (const t of A.tiles) if (!solid[t.L] && !lights.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < 14)) lights.push([t.x, t.y]);
+      let tone = [0, 0, 0], n = 0;
+      for (const t of A.tiles) if (solid[t.L]) { tone = tone.map((v, i) => v + t.lin[i]); n++; }
+      if (a.board) boards.push({ stays: a.stays, plane: layer.planes.length + 1, shade: a.shade, tone: n ? tone.map((v) => (0.55 * v) / n) : null, mesh: boardMesh(a, solid, at, k, lights) });
+      layer.planes.push({ parent: a.parent ? pic.planes.findIndex((p) => p.name === a.parent) + 1 : 0, depth: a.depth, pivot: at(...a.at), angle: a.angle, turn: a.turn, x: a.x, y: a.y, sway: a.sway, glow: a.glow });
+      // Lights with a cue come on one by one, from left to right, at its times.
+      if (a.cue) {
+        const order = lights.slice().sort((p, q) => p[0] - q[0]);
+        for (const t of A.tiles) if (!solid[t.L]) t.cue = a.cue[order.findIndex(([x, y]) => Math.hypot(x - t.x, y - t.y) < 14) % a.cue.length];
+      }
+    }
+    if (boards.length) layer.boards = boards;
+    {
+    }
+    // The bed's ownership texture holds this many, and the 65536th stone shares its number with
+    // an empty patch, so its mortar alone is left bare.
+    if (tiles.length > MOST) throw new Error(`${s.id}: ${tiles.length} stones exceed the bed's ${MOST}-stone limit; enlarge the background stones.`);
     // Every stone the cut made can own a patch, even the last one, though a stone too small
     // to keep has no tile and leaves its patch to the mortar of its neighbours.
     for (const o of owners) {
@@ -567,12 +647,31 @@ export async function loadFilm(source, opts = {}) {
       if (reg.type) t.flags = (t.flags || 0) | FLAG_TYPE;
       if (reg.still) t.flags = (t.flags || 0) | FLAG_STILL;
       if (reg.ripple) t.ripple = reg.ripple;
+      // A region set `raise` stands that many millimetres off the wall, as relief does.
+      if (reg.raise) t.raise = reg.raise / 1000;
+      // Off its board by enough that its low end clears the wood.
+      if (t.depth) t.raise = (t.raise || 0) + t.depth + 0.0008;
     });
+    shapeMedia(pic, tiles);
 
     // Arrival into the scene.
-    const base = tiles.filter((t) => !t.arrival);
+    const base = tiles.filter((t) => !t.arrival && !t.plane);
     const kind = (s.in && s.in.type) || "laid";
-    if (kind === "laid") {
+    if (kind === "laid" && cfg.lay) {
+      // The picture says itself when each stone lands, and where it flies in from: a place over
+      // the wall, in the panel's millimetres, and how many off it, left at `launch`, glowing.
+      for (const t of base) {
+        const p = cfg.lay({ x: t.x, y: t.y, region: baseName(pic, pic.regions[t.L]), seed: t.seed, line: t.line });
+        t.T = p.at;
+        t.fall = p.fall || 0.2;
+        if (p.from) {
+          t.from = p.from;
+          t.launch = p.launch;
+          t.srcLin = p.lin || t.lin2;
+          t.srcEmit = p.emit || 0;
+        }
+      }
+    } else if (kind === "laid") {
       const onBeat = scheduleLaid(base, pic, Object.assign({}, cfg.build, s.in && s.in.build), s.in && s.in.music === false ? null : table.music);
       // Stones laid to music fall faster, so each handful is seen to drop on its onset.
       for (const t of base) t.fall = (s.in && s.in.fall) || (onBeat ? 0.16 : 0.24);
@@ -581,6 +680,17 @@ export async function loadFilm(source, opts = {}) {
         t.T = kind === "settled" ? s.start - 10 : s.start;
         t.fall = 0.24;
       }
+    }
+
+    // The planes come in with their picture, or after it when it is laid, the furthest first.
+    let after = Math.max(...base.map((t) => t.T));
+    for (const at of planes) {
+      for (const t of at) {
+        t.T = kind === "settled" ? s.start - 10 : kind === "laid" ? after + t.seed * 0.8 : s.start;
+        t.fall = 0.24;
+        if (t.cue !== undefined && kind !== "flow") { t.T = t.cue; t.fall = 0.12; }
+      }
+      if (kind === "laid") after += 0.4;
     }
 
     // A directed camera is given its keys here, from the picture and its stones' schedule, and
@@ -659,6 +769,9 @@ export async function loadFilm(source, opts = {}) {
       continue;
     }
     const kind = (s.in && s.in.type) || "laid";
+    const inPlace = kind === "flow" && s.in.boards === "form";
+    if (L.boards) L.scenery = { drop: (1.6 * L.H) / 1000, up: kind === "flow" && !inPlace ? [s.in.launch[0], s.in.land[0] + 0.2] : null, down: null };
+    if (kind === "flow" && !inPlace && prev?.scenery) prev.scenery.down = [...s.in.launch];
     if (s.at) {
       // Pictures placed with at share one wall, whose top left corner is the world origin,
       // and keep their place when they flow in from the picture before them.
@@ -674,6 +787,7 @@ export async function loadFilm(source, opts = {}) {
       L.world = [-L.W / 2000, L.H / 2000];
     }
     if (s.out && s.out.type === "fall") fallOut(film, L, s.out);
+    if (s.out && s.out.type === "gather") gatherOut(film, L, s.out);
     prev = L;
   }
 
@@ -688,8 +802,10 @@ export async function loadFilm(source, opts = {}) {
       const gone = t.U === undefined || t.U >= NEVER ? layer.scene.end : t.U + (t.exitDur === undefined ? 0.45 : t.exitDur);
       last = Math.max(last, gone);
     }
-    layer.first = first;
-    layer.last = Math.min(last, layer.scene.end);
+    // A picture that times its own stones shows its bare wall and its drawing from its start.
+    layer.first = layer.pic.cfg.lay ? Math.min(first, layer.scene.start) : first;
+    // The bare wall stays when a picture's stones have gone back into the light.
+    layer.last = layer.gather ? layer.scene.end : Math.min(last, layer.scene.end);
   }
   return film;
 }
@@ -703,11 +819,13 @@ export async function loadFilm(source, opts = {}) {
 export function packFilm(film) {
   const plain = ({ layer, picture, ...scene }) => scene;
   const layers = film.layers.map((L) => ({
-    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, fly: L.fly,
-    timing: L.timing, count: L.count, data: L.data, bed: L.bed, lists: drawLists(L), first: L.first, last: L.last, cfg: L.pic.cfg
+    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, gather: L.gather, fly: L.fly, move: L.move, planes: L.planes, boards: L.boards, scenery: L.scenery, glow: L.glow,
+    timing: L.timing, count: L.count, data: L.data, bed: L.bed, lists: drawLists(L), first: L.first, last: L.last,
+    // A picture's own schedule has done its work by now, and functions cannot be handed over.
+    cfg: { ...L.pic.cfg, lay: undefined, leave: undefined }
   }));
   const film2 = { table: { ...film.table, scenes: film.table.scenes.map(plain) }, fps: film.fps, aspect: film.aspect, no: film.no, scenes: film.scenes.map(plain), layers };
-  return { film: film2, transfer: layers.flatMap((L) => [L.data.buffer, L.bed.own.buffer, L.bed.own2.buffer, L.bed.sin.buffer]) };
+  return { film: film2, transfer: layers.flatMap((L) => [L.data.buffer, L.bed.own.buffer, L.bed.own2.buffer, L.bed.sin.buffer, ...(L.boards || []).map((b) => b.mesh.buffer)]) };
 }
 
 // Each film unpacked has scenes of its own, so one packed film can be drawn by several mosaics.
@@ -789,6 +907,26 @@ function fallOut(film, L, out) {
     t.exitAng = -Math.PI / 2 + (t.seed - 0.5) * 0.7;
     t.exitV = 0.5 + 1.1 * t.seed;
     t.exitDur = out.exitDur || 1.2;
+  }
+}
+
+// Every stone of the scene is drawn off the wall into one point in front of it, `to`: a place in
+// a dome's room, [azimuth, altitude, out], or millimetres across, down, and off the picture. The
+// picture's config.leave says when each stone works loose and how long it takes to get there;
+// without it they leave in a wave outward from the point.
+function gatherOut(film, L, out) {
+  const [a, b, c] = out.to;
+  const dome = domeOf(film.table);
+  const to = dome ? wallAt(dome, placeIn(dome, a, b, c)) : [...toWorld(L, a, b), c / 1000];
+  L.gather = [...to, 1];
+  const far = Math.hypot(L.W, L.H) / 2;
+  for (const t of L.tiles) {
+    const p = L.pic.cfg.leave?.({ x: t.x, y: t.y, region: baseName(L.pic, L.pic.regions[t.L]), seed: t.seed, line: t.line });
+    const [x, y] = toWorld(L, t.x, t.y);
+    const at = p ? p.at : out.at + (out.dur || 2) * 0.6 * clamp01((1000 * Math.hypot(x - to[0], y - to[1])) / far) + 0.2 * t.seed;
+    if (t.U !== undefined && t.U < at) continue;
+    t.U = Math.max(at, t.T);
+    t.exitDur = p?.dur || (out.dur || 2) * (0.35 + 0.1 * t.seed);
   }
 }
 
@@ -883,6 +1021,12 @@ function flowInto(film, A, B, flow) {
   // The wave runs out from the nearest of its focus points, over `reach` millimetres.
   const foci = (Array.isArray(flow.focus?.[0]) ? flow.focus : [flow.focus || [B.cam.X(d1), B.cam.Y(d1)]]).map((f) => toWorld(B, ...f));
   const reach = flow.reach ? flow.reach / 1000 : 0.75 * (B.cam.W(d1) / 1000);
+  // Boards that form in place are made and unmade along the same wave as their pieces.
+  if (flow.boards === "form") {
+    const wave = { foci, reach, curve: flow.curve || 1 };
+    if (B.scenery) B.scenery.form = { ...wave, times: [d0, d1] };
+    if (A.scenery) A.scenery.unform = { ...wave, times: [l0, l1] };
+  }
   const order = (t) => {
     const p = toWorld(B, t.x, t.y);
     let d = Infinity;
@@ -891,19 +1035,28 @@ function flowInto(film, A, B, flow) {
   };
   // A wall set as columns `columns` millimetres wide, side by side from the left of the
   // incoming picture, pairs its stones within each column, so none flies further than its
-  // own; otherwise they are paired across the whole.
+  // own; otherwise they are paired across the whole. With `rows` as well, a height in
+  // millimetres counted down from the incoming picture's top, they are paired within each
+  // cell of that grid, so a picture can turn into another where it lies.
   const colW = flow.columns ? flow.columns / 1000 : 0;
-  const columnOf = (layer, t) => (colW ? Math.floor((toWorld(layer, t.x, t.y)[0] - B.world[0]) / colW) : 0);
+  const rowH = flow.rows ? flow.rows / 1000 : 0;
+  const cellOf = (layer, t) => {
+    const [x, y] = toWorld(layer, t.x, t.y);
+    return [colW ? Math.floor((x - B.world[0]) / colW) : 0, rowH ? Math.floor((B.world[1] - y) / rowH) : 0];
+  };
   const columns = new Map();
   for (const [list, layer, side] of [[As, A, 0], [Bs, B, 1]]) {
     for (const t of list) {
-      const c = columnOf(layer, t);
-      if (!columns.has(c)) columns.set(c, [[], []]);
-      columns.get(c)[side].push(t);
+      const [c, r] = cellOf(layer, t), cell = c + 65536 * r;
+      if (!columns.has(cell)) columns.set(cell, { c, r, sides: [[], []] });
+      columns.get(cell).sides[side].push(t);
     }
   }
-  for (const [c, [Ac, Bc]] of columns) {
-    const span = (r) => (colW ? [B.world[0] + c * colW, B.world[0] + (c + 1) * colW, r[2], r[3]] : r);
+  for (const { c, r, sides: [Ac, Bc] } of columns.values()) {
+    const span = (rect) => [
+      ...(colW ? [B.world[0] + c * colW, B.world[0] + (c + 1) * colW] : [rect[0], rect[1]]),
+      ...(rowH ? [B.world[1] - (r + 1) * rowH, B.world[1] - r * rowH] : [rect[2], rect[3]])
+    ];
     pairUp(Ac, Bc, span(rA), span(rB));
   }
   for (const t of As) delete t.k;
@@ -928,8 +1081,15 @@ function flowInto(film, A, B, flow) {
       b.launch = l0 + u * (l1 - l0) + jit;
       b.T = Math.max(d0 + u * (d1 - d0) + jit, b.launch + 0.25);
       b.src = toWorld(A, a.x, a.y);
+      if (a.depth) {
+        // It leaves from where its board has it by then.
+        const at = placed(posesAt(A, b.launch)[Math.floor(a.flags / FLAG_PLANE)], [...b.src, a.depth]);
+        b.src = [at[0], at[1]];
+      }
       b.srcLin = a.lin2;
       b.srcEmit = a.stone.emit || 0;
+      b.srcMedium = a.medium;
+      b.srcDepth = a.depth;
       let dAng = b.ang - a.ang;
       dAng = ((dAng + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
       b.dAng = dAng;
@@ -979,7 +1139,7 @@ export function makeTimeline(film, W, H) {
   function camOf(L, t) {
     const c = L.cam;
     const [tx, ty] = toWorld(L, c.X(t), c.Y(t));
-    return { tx, ty, w: c.W(t), tilt: c.tilt(t), yaw: c.yaw(t), roll: c.roll(t), drift: c.drift, focusShift: c.focusShift, aperture: c.aperture };
+    return { tx, ty, w: c.W(t), tilt: c.tilt(t), yaw: c.yaw(t), roll: c.roll(t), drift: c.drift, focusShift: c.focusShift, aperture: c.aperture, orbit: c.orbit(t), focus: c.focus(t) };
   }
   // The camera's kick: with music, it leans in on each onset, the more the stronger the onset,
   // as far as `kick` of its view's width on the strongest, and eases back out over a quarter
@@ -997,7 +1157,11 @@ export function makeTimeline(film, W, H) {
     }
     return music.kick * Math.min(lean, 1.25);
   }
+  // In a dome, the film has one camera, which stands in the room.
+  const dome = domeOf(film.table);
+  const inDome = dome && domeCamera(dome, film.table.dome.camera || {}, aspect);
   function cameraAt(t) {
+    if (inDome) return inDome(t);
     const B = blendAt(t);
     let c = camOf(B.to.layer, t);
     if (B.u < 1) {
@@ -1006,7 +1170,8 @@ export function makeTimeline(film, W, H) {
       c = {
         tx: lerp(a.tx, c.tx, u), ty: lerp(a.ty, c.ty, u), w: Math.exp(lerp(Math.log(a.w), Math.log(c.w), u)),
         tilt: lerp(a.tilt, c.tilt, u), yaw: lerp(a.yaw, c.yaw, u), roll: lerp(a.roll, c.roll, u), drift: lerp(a.drift, c.drift, u),
-        focusShift: lerp(a.focusShift, c.focusShift, u), aperture: lerp(a.aperture || 0.03, c.aperture || 0.03, u)
+        focusShift: lerp(a.focusShift, c.focusShift, u), aperture: lerp(a.aperture || 0.03, c.aperture || 0.03, u),
+        orbit: lerp(a.orbit, c.orbit, u), focus: lerp(a.focus, c.focus, u)
       };
     }
     if (kicks.length) c = { ...c, w: c.w * (1 - kickAt(t)) };
@@ -1016,16 +1181,22 @@ export function makeTimeline(film, W, H) {
     const yaw = (c.yaw * Math.PI) / 180 + drift;
     const roll = (c.roll * Math.PI) / 180;
     const dir = [Math.sin(tilt) * Math.sin(yaw), -Math.sin(tilt) * Math.cos(yaw), Math.cos(tilt)];
+    if (c.orbit) {
+      const o = (c.orbit * Math.PI) / 180, [x, , z] = dir;
+      dir[0] = Math.cos(o) * x + Math.sin(o) * z;
+      dir[2] = Math.cos(o) * z - Math.sin(o) * x;
+    }
     const eye = [c.tx + dir[0] * dist, c.ty + dir[1] * dist, dir[2] * dist];
     const up = [-Math.sin(yaw + roll), Math.cos(yaw + roll), 0];
-    return { eye, target: [c.tx, c.ty, 0], up, dist, w: c.w, focus: dist * (1 + c.focusShift), aperture: c.aperture };
+    return { eye, target: [c.tx, c.ty, 0], up, dist, w: c.w, focus: Math.max(0.05 * dist, dist * (1 + c.focusShift) - c.focus / 1000), aperture: c.aperture };
   }
 
   // The light of a scene at t.
   const rigFns = new Map();
   for (const s of live) {
     const L = s.layer;
-    const lt = L.pic.cfg.light || {};
+    // A film can have one light of its own, in place of each picture's.
+    const lt = film.table.light || L.pic.cfg.light || {};
     const k = lt.key || { az: 135, el: 40, color: [1, 1, 1], power: 1 };
     const f = lt.fill || { az: -45, el: 30, color: [0.6, 0.7, 0.9], power: 0.2 };
     const kp = keyed(k.power, 1);
@@ -1034,7 +1205,7 @@ export function makeTimeline(film, W, H) {
     const kel = keyed(k.el, 40);
     const ev = keyed(lt.exposure, 0);
     const pts = (lt.points || []).map((p, i) => ({
-      p, power: keyed(p.power, 1), px: keyed(p.x, 0), py: keyed(p.y, 0), pz: keyed(p.z, 60), seed: 31 + i * 7
+      p, power: keyed(p.power, 1), shine: keyed(p.shine, 1), az: keyed(p.az, 0), alt: keyed(p.alt, 0), out: keyed(p.out, 0), px: keyed(p.x, 0), py: keyed(p.y, 0), pz: keyed(p.z, 60), seed: 31 + i * 7
     }));
     rigFns.set(s, (t) => {
       let flash = 0;
@@ -1046,9 +1217,11 @@ export function makeTimeline(film, W, H) {
       }
       const fc = (lt.flashColor || [0.85, 0.9, 1]);
       const keyCol = k.color.map((v, i) => v * kp(t) + fc[i] * flash);
-      const points = pts.map(({ p, power, px, py, pz, seed }) => {
+      const points = pts.map(({ p, power, shine, az, alt, out, px, py, pz, seed }) => {
         const on = p.on ? smoothstep(p.on[0], p.on[0] + (p.on[2] || 0.25), t) * (p.on[1] !== undefined && p.on[1] !== null ? 1 - smoothstep(p.on[1], p.on[1] + 0.25, t) : 1) : 1;
         const fl = 1 + (p.flicker || 0) * (0.55 * noise1(t * 2.7, seed) + 0.3 * noise1(t * 6.1, seed + 1) + 0.15 * noise1(t * 13.3, seed + 2));
+        // In a dome a light has its place in the room.
+        if (dome) return { pos: placeIn(dome, az(t), alt(t), out(t)), power: power(t) * on * fl, color: linHex(p.color || "#ffb060"), casts: p.casts, glow: p.glow, shine: shine(t) * on * fl };
         const [wx, wy] = toWorld(L, px(t), py(t));
         return { pos: [wx, wy, pz(t) / 1000], power: power(t) * on * fl, color: linHex(p.color || "#ffb060") };
       });
@@ -1072,6 +1245,7 @@ export function makeTimeline(film, W, H) {
     };
   };
   function rigAt(t) {
+    if (film.table.light) return rigFns.get(live[0])(t);
     const B = blendAt(t);
     const b = rigFns.get(B.to)(t);
     if (B.u >= 1) return b;
@@ -1079,14 +1253,15 @@ export function makeTimeline(film, W, H) {
   }
   // The film's own light: [[t, fade], ...], for the dark at the start, the wreck, the end.
   const fade = keyed(film.table.look, 1);
+  const bloom = keyed(film.table.bloom?.power, 0);
   function lookAt(t) {
     const r = rigAt(t);
-    return { exposure: Math.pow(2, r.exposure), fade: clamp01(fade(t)), ca: 0.0015 };
+    return { exposure: Math.pow(2, r.exposure), fade: clamp01(fade(t)), ca: 0.0015, bloom: bloom(t), bloomFloor: film.table.bloom?.floor ?? 1 };
   }
   function layersAt(t) {
     return film.layers.filter((L) => t >= L.first && t <= L.last).sort((a, b) => a.scene.index - b.scene.index);
   }
-  return { cameraAt, rigAt, lookAt, layersAt, ownerAt };
+  return { cameraAt, rigAt, lookAt, layersAt, ownerAt, dome };
 }
 
 function v3lerpNorm(a, b, u) {

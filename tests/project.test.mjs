@@ -5,7 +5,7 @@ import { MATERIALS } from '../engine/picture.js';
 import { validateProject } from '../engine/project.js';
 import { TEXELS, drawLists } from '../engine/renderer.js';
 import { voiceOf } from '../engine/sound.js';
-import { addInput, pointerAtTime } from '../engine/runtime.js';
+import { addInput, pointerAtTime, touchAtTime } from '../engine/runtime.js';
 import { packFilm, unpackFilm } from '../engine/timeline.js';
 const project = () => ({ fps:[60,1], frames:480, band:[1920,1080], scenes:[{id:'one',picture:'./scene.js',start:0,end:8,in:{type:'settled'}}] });
 test('portable manifest validates rational frame rates and independent aspect ratios', () => {
@@ -18,6 +18,33 @@ test('rejects malformed manifests before allocating raster or GPU resources', ()
   for (const change of [p=>p.frames=0,p=>p.fps=[60,0],p=>p.band=[99999,1080],p=>p.scenes[0].start=1,p=>p.scenes[0].end=9,p=>p.scenes[0].in.type='unknown',p=>p.scenes.push({...p.scenes[0]}),p=>p.seed=NaN]) {
     const p=project();change(p);assert.throws(()=>validateProject(p));
   }
+});
+test('a manifest can name the colour of its bare bed', () => {
+  const p=project(); p.coat='#1e2b33';
+  assert.equal(validateProject(p).coat,'#1e2b33');
+  assert.equal(validateProject(project()).coat,undefined);
+  for (const coat of ['slate','#123','#12345g',0x1e2b33]) { const q=project(); q.coat=coat; assert.throws(()=>validateProject(q),/coat/); }
+});
+test('a manifest can carry a touch over the wall, and it is read by film time alone', () => {
+  const p=project(); p.touch={ radius: 300, path: [[1, 100, 200], [2, 300, 200, 0.5], [4, 300, 600, 0]] };
+  assert.deepEqual(validateProject(p).touch, p.touch);
+  for (const touch of [{}, { path: [] }, { path: [[1, 2]] }, { path: [[2, 0, 0], [1, 0, 0]] }, { path: [[0, 0, 0, 2]] }, { path: [[0, 0, 0]], radius: 0 }, [[0, 0, 0]]]) {
+    const q=project(); q.touch=touch; assert.throws(()=>validateProject(q),/touch/);
+  }
+  const path=p.touch.path;
+  assert.equal(touchAtTime(path, 0.99), null);
+  assert.equal(touchAtTime(path, 4.01), null);
+  assert.deepEqual(touchAtTime(path, 1), { x: 100, y: 200, strength: 1 });
+  assert.deepEqual(touchAtTime(path, 1.5), { x: 200, y: 200, strength: 0.75 });
+  const late=touchAtTime(path, 3);
+  touchAtTime(path, 1.2); touchAtTime(path, 4);
+  assert.deepEqual(touchAtTime(path, 3), late);
+  assert.deepEqual(late, { x: 300, y: 400, strength: 0.25 });
+});
+test('a scene can be given keys to move over the wall by', () => {
+  const p=project(); p.scenes[0].at=[0,0]; p.scenes[0].move=[[1, 0, 0], [3, 400, -20]];
+  assert.deepEqual(validateProject(p).scenes[0].move, [[1, 0, 0], [3, 400, -20]]);
+  for (const move of [[], [[1, 0]], [[2, 0, 0], [1, 5, 5]], [[1, 0, 0], [1, 5, 5]], 'right']) { const q=project(); q.scenes[0].move=move; assert.throws(()=>validateProject(q),/move/); }
 });
 test('recorded pointer input has no dependency on previous seek order', () => {
   const points=[{t:0,x:.2,y:.3,strength:0},{t:1,x:.8,y:.7,strength:1},{t:2,x:.8,y:.7,strength:0}];

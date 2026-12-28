@@ -10,7 +10,7 @@ import { ROOT, startServer } from './server.mjs';
 const digest = data => createHash('sha256').update(data).digest('hex');
 const checkAbort = signal => { if (signal?.aborted) throw signal.reason || new Error('Capture interrupted.'); };
 
-async function mustBeNew(file) {
+export async function mustBeNew(file) {
   try { await access(file); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   throw new Error(`Output already exists: ${path.basename(file)}. Choose a new output name; exports never resume or overwrite old work.`);
@@ -20,22 +20,31 @@ const SNAPSHOT_EXCLUDE = new Set(['output', 'out', 'exports', 'dist', 'node_modu
 const SNAPSHOT_PRIVATE = new Set(['package.json', 'package-lock.json', 'credentials.json', 'secrets.json']);
 const SNAPSHOT_TYPES = /\.(?:js|mjs|json|css|html|svg|png|jpe?g|webp|avif|gif|woff2|mp3|wav|ogg)$/i;
 
-async function fileHash(file) {
+export async function fileHash(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
 
+// A file's hash, or null if there is no such file: a page may ask for one that is not there.
+export async function hashOrNone(file) {
+  try { return await fileHash(file); }
+  catch (error) { if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return null; throw error; }
+}
+const settled = async used => Object.fromEntries(await Promise.all([...used].map(async ([name, hash]) => [name, await hash])));
+
 // A conservative source snapshot also identifies imported drawing helpers, images,
 // and other local inputs without trying to parse JavaScript import expressions.
 // Hidden files, dependency/build/export directories and package/private metadata
-// are excluded. It is bounded to 4096 files and 256 MiB of public source/assets.
-export async function fingerprintProject(projectFile, { outputFile } = {}) {
+// are excluded. It is bounded to 4096 files and 2 GiB of public source/assets, which leaves
+// room for the track of a long film. `omit` names a directory of exports to leave out.
+const SNAPSHOT_BYTES = 2 * 1024 ** 3;
+export async function fingerprintProject(projectFile, { outputFile, omit } = {}) {
   const root = await realpath(path.dirname(projectFile));
   const files = {};
   const directories = new Set();
   let count = 0, bytes = 0;
-  const omitted = new Set(outputFile ? [path.resolve(outputFile), path.resolve(outputFile + '.json')] : []);
+  const omitted = new Set([...(outputFile ? [outputFile, outputFile + '.json'] : []), ...(omit ? [omit] : [])].map(f => path.resolve(f)));
   async function walk(directory, relative = '') {
     const realDirectory = await realpath(directory);
     if (directories.has(realDirectory)) return;
@@ -52,7 +61,7 @@ export async function fingerprintProject(projectFile, { outputFile } = {}) {
       else if (info.isFile() && SNAPSHOT_TYPES.test(entry.name)) {
         const size = (await stat(file)).size;
         bytes += size; count++;
-        if (count > 4096 || bytes > 256 * 1024 * 1024) throw new Error('Project snapshot exceeds 4096 files or 256 MiB. Put the artwork and its inputs in a smaller project directory.');
+        if (count > 4096 || bytes > SNAPSHOT_BYTES) throw new Error('Project snapshot exceeds 4096 files or 2 GiB. Put the artwork and its inputs in a smaller project directory.');
         files[name] = await fileHash(file);
       }
     }
@@ -61,19 +70,74 @@ export async function fingerprintProject(projectFile, { outputFile } = {}) {
   return {
     project: await fileHash(projectFile), files,
     sourceTree: digest(JSON.stringify(files)),
-    scope: { extensions: 'js,mjs,json,css,html,svg,png,jpg,jpeg,webp,avif,gif,woff2,mp3,wav,ogg', excludedDirectories: [...SNAPSHOT_EXCLUDE], hiddenFiles: false, packageAndPrivateMetadata: false, maxFiles: 4096, maxBytes: 256 * 1024 * 1024 }
+    scope: { extensions: 'js,mjs,json,css,html,svg,png,jpg,jpeg,webp,avif,gif,woff2,mp3,wav,ogg', excludedDirectories: [...SNAPSHOT_EXCLUDE], hiddenFiles: false, packageAndPrivateMetadata: false, maxFiles: 4096, maxBytes: SNAPSHOT_BYTES }
   };
 }
 
-async function fingerprints(projectFile, out) {
-  const inputs = await fingerprintProject(projectFile, { outputFile: out });
+export async function engineHash() {
   const engine = createHash('sha256');
   for (const filename of (await readdir(path.join(ROOT, 'engine'))).filter(f => f.endsWith('.js')).sort()) {
     engine.update(filename + '\0');
     engine.update(await readFile(path.join(ROOT, 'engine', filename)));
   }
-  inputs.engine = engine.digest('hex');
+  return engine.digest('hex');
+}
+
+export async function fingerprints(projectFile, out, omit) {
+  const inputs = await fingerprintProject(projectFile, { outputFile: out, omit });
+  inputs.engine = await engineHash();
   return inputs;
+}
+
+export function requireFFmpeg() {
+  const probe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+  if (probe.error || probe.status !== 0) throw new Error('Video capture requires ffmpeg on PATH. Install ffmpeg, then run this command again.');
+}
+
+export function frameHeight(project, width, kind) {
+  const expected = width * project.band[1] / project.band[0];
+  const height = kind === 'render' ? Math.max(2, Math.round(expected / 2) * 2) : Math.max(2, Math.round(expected));
+  if (height > 8192) throw new Error('The image would exceed 8192 pixels high; choose a smaller width.');
+  return height;
+}
+
+export const secondsOf = (project, from, to) => ({ from: from * project.fps[1] / project.fps[0], to: to * project.fps[1] / project.fps[0] });
+export const ANGLE = () => process.env.ANGLE || (process.platform === 'darwin' ? 'metal' : 'swiftshader');
+
+// The film's sound: the page tells which stones are heard landing, and they are mixed here,
+// with the film's track if it has one, into a 16-bit stereo WAV file of exactly the film's
+// length. A stretch with no track in which no stone lands has no sound track. Returns what a
+// receipt says of the sound, or false if there is none and no file was written.
+export async function mixSound({ landings, projectFile, project, from, to, file: soundFile, signal, onProgress = () => {} }) {
+  const rate = 48000, { from: start, to: end } = secondsOf(project, from, to), duration = end - start, length = Math.max(1, Math.round(duration * rate));
+  let channels = landings.length ? renderScore(landings, { from: start, duration, rate }) : null, music = null, scale = 1;
+  if (project.music) {
+    const file = path.resolve(path.dirname(projectFile), project.music.src);
+    const track = await decodeTrack(file, { rate, channels: 2, signal });
+    const gain = project.music.gain ?? 0.7, level = project.music.stones ?? 0.5;
+    const offset = Math.round((start - (project.music.at || 0)) * rate), fade = Math.min(length, Math.round(rate / 50));
+    // The track is mixed into the stones' own samples, so that a long film is not held twice.
+    const mix = channels || [new Float32Array(length), new Float32Array(length)];
+    let peak = 0;
+    for (let c = 0; c < 2; c++) {
+      for (let i = 0; i < length; i++) {
+        const j = i + offset;
+        // A track cut off by the film's end is faded over its last fiftieth of a second.
+        const v = (j >= 0 && j < track.channels[c].length ? track.channels[c][j] * gain * Math.min(1, (length - 1 - i) / fade) : 0) + (channels ? channels[c][i] * level : 0);
+        mix[c][i] = v;
+        peak = Math.max(peak, Math.abs(v));
+      }
+    }
+    // A mix that would clip is turned down as a whole, and the receipt says by how much.
+    if (peak > 0.98) { scale = 0.98 / peak; for (const c of mix) for (let i = 0; i < length; i++) c[i] *= scale; }
+    channels = mix;
+    music = { src: project.music.src, at: project.music.at || 0, gain, stones: level, scale, hash: await fileHash(file) };
+  }
+  if (!channels) { onProgress('No stone lands in these frames, so the film has no sound.'); return false; }
+  const wav = wavOf(channels, rate);
+  await writeFile(soundFile, wav);
+  onProgress(`${landings.length} stones heard landing${music ? ', with the track' : ''}.`);
+  return { codec: 'aac', bitrate: '192k', sampleRate: rate, channels: 2, landings: landings.length, ...(music && { music }), sourceHash: digest(wav) };
 }
 
 function encoder(out, width, height, fps, total, sound) {
@@ -111,21 +175,27 @@ function encoder(out, width, height, fps, total, sound) {
   };
 }
 
-/** Fresh deterministic capture. A receipt is committed only with a complete output. */
-export async function capture({ kind, projectFile, project, width, samples, from = 0, to = project.frames, time = 0, sound = false, out, signal, onProgress = () => {} }) {
+/** Fresh deterministic capture. A receipt is committed only with a complete output.
+ * A `piece` of a longer film, as tools/pieces.mjs draws it, is { key, heard }: it is
+ * silent, and its receipt keeps the key, the landings heard in the seconds `heard`, and the
+ * hash of every project file its page asked for, in place of a snapshot of the project. */
+export async function capture({ kind, projectFile, project, width, samples, from = 0, to = project.frames, time = 0, sound = false, piece, out, signal, onProgress = () => {} }) {
   checkAbort(signal);
   const extension = kind === 'still' ? '.png' : '.mp4';
   if (path.extname(out).toLowerCase() !== extension) throw new Error(`${kind} output must end in ${extension}.`);
   await mustBeNew(out);
   await mustBeNew(out + '.json');
-  if (kind === 'render') {
-    const probe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-    if (probe.error || probe.status !== 0) throw new Error('Video capture requires ffmpeg on PATH. Install ffmpeg, then run this command again.');
-  }
-  const expectedHeight = width * project.band[1] / project.band[0];
-  const height = kind === 'render' ? Math.max(2, Math.round(expectedHeight / 2) * 2) : Math.max(2, Math.round(expectedHeight));
-  if (height > 8192) throw new Error('The image would exceed 8192 pixels high; choose a smaller width.');
-  const inputs = await fingerprints(projectFile, out);
+  if (kind === 'render') requireFFmpeg();
+  const height = frameHeight(project, width, kind);
+  const inputs = piece ? null : await fingerprints(projectFile, out);
+  // The manifest itself is left out of a piece's files, as its key holds what matters of it.
+  const used = new Map(), manifest = path.basename(projectFile);
+  const onProjectFile = piece && (name => {
+    if (name === manifest || used.has(name)) return;
+    const hash = hashOrNone(path.join(path.dirname(projectFile), name));
+    hash.catch(() => {}); // Heard when the receipt is written.
+    used.set(name, hash);
+  });
   const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
   await mkdir(path.dirname(out), { recursive: true });
   const temporary = await mkdtemp(path.join(path.dirname(out), '.mosaic-export-'));
@@ -148,7 +218,7 @@ export async function capture({ kind, projectFile, project, width, samples, from
   };
   signal?.addEventListener('abort', abort, { once: true });
   try {
-    server = await startServer({ projectFile, intercept: async (req, res) => {
+    server = await startServer({ projectFile, onProjectFile, intercept: async (req, res) => {
       if (req.url !== token || req.method !== 'POST') return false;
       if (!pending) { res.writeHead(409).end('No frame is pending.'); return true; }
       const receiving = pending;
@@ -202,44 +272,15 @@ export async function capture({ kind, projectFile, project, width, samples, from
         return bytes;
       } catch (error) { failPending(error); throw error; }
     }
-    // The film's sound: the page tells which stones are heard landing, and they are mixed here,
-    // with the film's track if it has one, into a 16-bit stereo WAV file of exactly the film's
-    // length. A stretch with no track in which no stone lands has no sound track.
-    let audio = false, soundFile = null;
-    if (kind === 'render' && sound) {
-      const seconds = n => n * project.fps[1] / project.fps[0], rate = 48000;
-      const start = seconds(from), duration = seconds(to) - start, length = Math.max(1, Math.round(duration * rate));
-      const landings = await page.evaluate(range => window.mosaic.score(range), { from: start, to: seconds(to) });
+    let audio = false, soundFile = null, landings = null;
+    if (kind === 'render' && (sound || piece)) {
+      const { from: start, to: end } = piece?.heard || secondsOf(project, from, to);
+      landings = await page.evaluate(range => window.mosaic.score(range), { from: start, to: end });
       checkAbort(signal);
-      let channels = landings.length ? renderScore(landings, { from: start, duration, rate }) : null, music = null, scale = 1;
-      if (project.music) {
-        const file = path.resolve(path.dirname(projectFile), project.music.src);
-        const track = await decodeTrack(file, { rate, channels: 2, signal });
-        const gain = project.music.gain ?? 0.7, level = project.music.stones ?? 0.5;
-        const offset = Math.round((start - (project.music.at || 0)) * rate), fade = Math.min(length, Math.round(rate / 50));
-        const mix = [new Float32Array(length), new Float32Array(length)];
-        let peak = 0;
-        for (let c = 0; c < 2; c++) {
-          for (let i = 0; i < length; i++) {
-            const j = i + offset;
-            // A track cut off by the film's end is faded over its last fiftieth of a second.
-            const v = (j >= 0 && j < track.channels[c].length ? track.channels[c][j] * gain * Math.min(1, (length - 1 - i) / fade) : 0) + (channels ? channels[c][i] * level : 0);
-            mix[c][i] = v;
-            peak = Math.max(peak, Math.abs(v));
-          }
-        }
-        // A mix that would clip is turned down as a whole, and the receipt says by how much.
-        if (peak > 0.98) { scale = 0.98 / peak; for (const c of mix) for (let i = 0; i < length; i++) c[i] *= scale; }
-        channels = mix;
-        music = { src: project.music.src, at: project.music.at || 0, gain, stones: level, scale, hash: await fileHash(file) };
+      if (!piece) {
+        audio = await mixSound({ landings, projectFile, project, from, to, file: path.join(temporary, 'sound.wav'), signal, onProgress });
+        if (audio) soundFile = path.join(temporary, 'sound.wav');
       }
-      if (channels) {
-        const wav = wavOf(channels, rate);
-        soundFile = path.join(temporary, 'sound.wav');
-        await writeFile(soundFile, wav);
-        audio = { codec: 'aac', bitrate: '192k', sampleRate: rate, channels: 2, landings: landings.length, ...(music && { music }), sourceHash: digest(wav) };
-        onProgress(`${landings.length} stones heard landing${music ? ', with the track' : ''}.`);
-      } else onProgress('No stone lands in these frames, so the film has no sound.');
     }
     if (kind === 'still') {
       await writeFile(temporaryOut, await frameBytes(time, true));
@@ -259,8 +300,8 @@ export async function capture({ kind, projectFile, project, width, samples, from
       createdAt: new Date().toISOString(), title: project.title || 'Untitled mosaic',
       width, height, fps: project.fps, seed: project.seed,
       ...(kind === 'render' ? { from, to, frames: to - from, duration: (to - from) * project.fps[1] / project.fps[0] } : { time }),
-      settings: { samples, shadowSize: 4096, interaction: 'none', angle: process.env.ANGLE || (process.platform === 'darwin' ? 'metal' : 'swiftshader'), ...(kind === 'render' ? { codec: 'libx264', crf: 16, pixelFormat: 'yuv420p', audio } : {}) },
-      inputHashes: inputs, outputHash: await fileHash(temporaryOut),
+      settings: { samples, shadowSize: 4096, interaction: project.touch ? 'touch' : 'none', angle: ANGLE(), ...(kind === 'render' ? { codec: 'libx264', crf: 16, pixelFormat: 'yuv420p', audio } : {}) },
+      ...(piece ? { piece: { key: piece.key, heard: piece.heard, files: await settled(used), landings } } : { inputHashes: inputs }), outputHash: await fileHash(temporaryOut),
       stones: info.stones, setupMs: info.setupMs, elapsedMs: Date.now() - started
     };
     const temporaryReceipt = path.join(temporary, 'receipt.json');

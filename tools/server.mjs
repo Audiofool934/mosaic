@@ -16,8 +16,9 @@ function reply(res, status, message) {
   res.end(message);
 }
 
-/** Only project assets and the renderer's public directories are reachable. */
-export async function createHandler({ root = ROOT, projectFile, intercept } = {}) {
+/** Only project assets and the renderer's public directories are reachable. onProjectFile hears
+ * the path, within the project, of each of its files a page asks for, found or not. */
+export async function createHandler({ root = ROOT, projectFile, intercept, onProjectFile } = {}) {
   const rootPath = await realpath(root);
   const projectPath = projectFile ? await realpath(path.dirname(path.resolve(projectFile))) : null;
   // A checkout opens on its project page; an installed skill runtime has only the studio.
@@ -50,6 +51,7 @@ export async function createHandler({ root = ROOT, projectFile, intercept } = {}
       }
       const ext = path.extname(parts.at(-1)).toLowerCase();
       if (!TYPES[ext] && !PUBLIC_ROOT.has(parts.at(-1))) { reply(res, 403, 'This file type is not served.'); return; }
+      if (mount === projectPath) onProjectFile?.(parts.join('/'));
       let file;
       try { file = await realpath(path.join(mount, ...parts)); }
       catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') { reply(res, 404, 'Not found.'); return; } throw error; }

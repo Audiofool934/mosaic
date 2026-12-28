@@ -1,3 +1,4 @@
+import { wallAt } from "./dome.js";
 import { loadFilm, makeTimeline, unpackFilm, FOVY } from './timeline.js';
 import { createRenderer, TRAIL, TRAIL_STEP } from './renderer.js';
 import { imageToPicture } from './image.js';
@@ -22,6 +23,20 @@ export function pointerAtTime(points, t) {
   const u = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0;
   const A = normalized(a), B = normalized(b);
   return { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u, strength: A.strength + (B.strength - A.strength) * u, active: true };
+}
+
+// A film's own touch at film time t: a point on the wall, in the wall's millimetres, and how
+// hard it presses, or null outside the path's times. The path is a list of
+// [seconds, x, y, strength] samples in order; positions and strength are interpolated between
+// neighbours, and a sample without a strength presses fully.
+export function touchAtTime(path, t) {
+  if (!path?.length || !(t >= path[0][0]) || t > path.at(-1)[0]) return null;
+  let lo = 0, hi = path.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (path[mid][0] <= t) lo = mid; else hi = mid - 1; }
+  const a = path[lo], b = path[lo + 1] || a;
+  const u = b[0] > a[0] ? clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+  const sa = a[3] ?? 1, sb = b[3] ?? 1;
+  return { x: a[1] + (b[1] - a[1]) * u, y: a[2] + (b[2] - a[2]) * u, strength: sa + (sb - sa) * u };
 }
 
 // Appends one input sample so that interpolation reproduces what the hand did: a pointer
@@ -171,6 +186,7 @@ export async function createMosaic(canvas, options = {}) {
     },
     // The lens's colour fringes can be turned off, for a flat plaque the lens looks straight at.
     lookAt(t) { const l = base.lookAt(t); return { ...l, exposure: l.exposure * Math.pow(2, view.light), ...(options.fringes === false && { ca: 0 }) }; },
+    get dome() { return base.dome; },
     rigAt: t => base.rigAt(t),
     layersAt: t => base.layersAt(t),
     ownerAt: t => base.ownerAt(t)
@@ -207,21 +223,31 @@ export async function createMosaic(canvas, options = {}) {
     // moving pointer does.
     const traced = frameInput === live && typeof view.frame === 'function' && looked.length > 1;
     let c = null, m = null, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    // A film can carry a touch of its own, a path over the wall on the film's clock, which its
+    // stones answer wherever no pointer is on them: in an export, and in a film playing.
+    const touch = film.table.touch;
+    let touched = false;
     for (let k = 0; k < TRAIL; k++) {
-      const s = at - (k + .5) * TRAIL_STEP, p = frameInput(s);
+      const back = (k + .5) * TRAIL_STEP, s = at - back;
+      let p = frameInput(s), wall = null;
+      if (!(p.strength > 0) && touch) {
+        const q = touchAtTime(touch.path, t - back);
+        if (q) { p = q; wall = [q.x / 1000, -q.y / 1000]; touched = true; }
+      }
       trail[k * 4 + 2] = p.strength;
       if (!(p.strength > 0)) continue;
       if (!m) {
         c = timeline.cameraAt(t);
         m = unproject(c);
       }
-      let [x, y] = onWall(m, p);
-      if (traced) [x, y] = lookedBack(s, c, x, y);
+      let [x, y] = wall || onWall(m, p);
+      if (traced && !wall) [x, y] = lookedBack(s, c, x, y);
       trail[k * 4] = x; trail[k * 4 + 1] = y;
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
     if (!m) return null;
-    const radius = c.w / 1000 * .16;
+    // A film's touch can set how far it reaches, in millimetres; a pointer reaches with the view.
+    const radius = touched && touch.radius ? touch.radius / 1000 : c.w / 1000 * .16;
     head.set([(x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2 + radius, radius]);
     return { head, trail };
   }
@@ -233,7 +259,7 @@ export async function createMosaic(canvas, options = {}) {
     base = makeTimeline(film, width, height);
     renderer = createRenderer(gl, { W: width, H: height, FOVY: fovy, timeline, pointerAt: pointerTrail, lampAt: lampNow,
       shadowSize: options.shadowSize || 2048, shutter: .5 / film.fps, aperture: .03,
-      coat: hexRgb(options.coat || '#bdb3a2').map(toLinear), sinopia: hexRgb('#7a2a18').map(toLinear) });
+      coat: hexRgb(options.coat || film.table.coat || '#bdb3a2').map(toLinear), sinopia: hexRgb('#7a2a18').map(toLinear) });
     for (const l of film.layers) renderer.addLayer(l);
     info.width = width; info.height = height;
   }
@@ -317,6 +343,11 @@ export async function createMosaic(canvas, options = {}) {
     const aspect = width / height;
     return scoreLandings(film.layers, { from, to, seed: film.table.seed ?? 0, viewAt: t => {
       const c = framed(base.cameraAt(t), t), w = c.w / 1000;
+      if (base.dome) {
+        // In a dome, the stretch of flat wall that the camera sees round the point it looks at.
+        const [x, y] = wallAt(base.dome, c.target), k = 1 + ((x - base.dome.x) ** 2 + (y - base.dome.y) ** 2) / (4 * base.dome.R ** 2);
+        return { x, y, w: w * k, h: w * k };
+      }
       return { x: c.target[0], y: c.target[1], w, h: w / aspect };
     } });
   }

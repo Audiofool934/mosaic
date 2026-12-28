@@ -101,6 +101,7 @@ A WAV file needs nothing more, and any other format needs FFmpeg.
 Preview the included two-scene film with `node tools/cli.mjs preview examples/film.json`.
 `examples/media.json` takes one picture from stone to oil paint, points of light, and thread: set `medium` in a picture's config, or on one region, to make it of something other than stone.
 `examples/depth.json` leaves the wall: a toy theatre of painted boards, with a jointed heron.
+`examples/theatre.json` is a minute of that theatre moved by an original waltz; render it with `--sound`.
 `examples/directed.json` is the same pair of pictures with a directed camera: the engine finds each picture's subjects and tours them, with no camera move written by hand.
 Add `--direct` to `import` to give a photo of your own the same treatment.
 The studio shows playback and scrubbing controls for a project manifest.

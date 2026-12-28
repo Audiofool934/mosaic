@@ -2,7 +2,7 @@
 // float texture; a key light with shadows, a fill, and up to four point lights;
 // a procedural lime bed with the sinopia drawn on it; four jittered subframes of
 // motion blur; thin-lens depth of field; AgX. Grown from piece/odyssey-lantern.
-import { BOARD_STRIDE, PLANES, loweredAt, posesAt } from "./boards.js";
+import { BOARD_STRIDE, PLANES, glowsAt, loweredAt, posesAt } from "./boards.js";
 import { BODY_GLSL } from "./media.js";
 import { meets, wallAt } from "./dome.js";
 import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v3norm, xform } from "./util.js";
@@ -377,6 +377,7 @@ mat3 rotAxis(vec3 a, float ang) {
 #ifdef MEDIA
 // Where the wall and each board stand.
 uniform mat4 uPlanes[${PLANES}];
+uniform float uGlow[${PLANES}];
 #endif
 float stoneFlags() { return floor(iJ.w / 10.0); }
 float exitDur() { return iJ.w - 10.0 * floor(iJ.w / 10.0); }
@@ -564,11 +565,12 @@ void bodyPose(int kind, float open, float flight, inout mat3 R, inout vec3 off, 
   }
   grown = 1.0;
   // Paint is drawn on and thread is pulled through where they lie, instead of falling there.
-  if (!flies() && uTime < iA.z && kind < 3) {
+  if (!flies() && uTime < iA.z && (kind < 3 || kind == 5)) {
     grown = clamp((uTime - iA.z + iF.w) / iF.w, 0.0, 1.0);
     R = mat3(1.0);
     off = vec3(iA.xy + uShift, iF.y);
   }
+  if (kind == 5) body.xyz *= max(grown, 0.02);
   float rake = kind == 1 ? 0.012 : kind == 2 ? 0.02 : kind == 3 ? 0.16 : kind == 4 ? 0.035 : 0.0;
   // A drifting piece runs along its course for a few seconds, and fades out at the end of its
   // run as it comes back in at the start, each in its own time. It lies still as it lands.
@@ -699,7 +701,7 @@ void main() {
     vAx = R * vec3(along, 0.0);
     vAy = R * vec3(across, 0.0);
     vD = vec4(flight < 1.0 ? mix(iI.rgb, iD.rgb, smoothstep(0.1, 0.9, flight)) : iD.rgb, mod(iD.w, 10.0));
-    vX = vec4(iA.w, float(face), 1.0, stoneEmission(flight));
+    vX = vec4(iA.w, float(face), kind == 5 ? uGlow[int(iJ.w / ${(10 * FLAG_PLANE).toFixed(1)})] : 1.0, stoneEmission(flight));
     vHalf = 1.0;
     vKind = vec4(float(kind), grown, open, uTime);
     gl_Position = uVP * vec4(roomAt(vP), 1.0);
@@ -900,7 +902,7 @@ vec3 mediumColour(vec3 V) {
     vec3 hue = albedo / max(max(albedo.r, albedo.g), max(albedo.b, 0.02));
     float power = 0.12 + 2.4 * dot(albedo, vec3(0.2126, 0.7152, 0.0722));
     power *= 0.75 + 0.25 * sin(vKind.w * (0.7 + 1.6 * bh(seed)) + seed * 40.0);
-    return (hue * exp(-d2 * 2.6) * 2.0 + mix(hue, vec3(1.0), 0.45) * heart * 6.0) * (1.0 - d2) * power * uEmit;
+    return (hue * exp(-d2 * 2.6) * 2.0 + mix(hue, vec3(1.0), 0.45) * heart * 6.0) * (1.0 - d2) * power * vX.z * uEmit;
   }
   vec3 dN = fwidth(N);
   rough = sqrt(clamp(rough * rough + min(dot(dN, dN) * 0.5, 0.2), 0.0, 1.0));
@@ -2082,12 +2084,12 @@ export function createRenderer(gl, opts) {
       gl.useProgram(prog.p);
       gl.uniformMatrix4fv(prog.u.uVP, false, vp);
       gl.uniform1i(prog.u.uFlat, shadow || !dome ? 1 : 0);
-      gl.uniform3f(prog.u.uHang, layer.world[0] + slid[0], layer.world[1] + slid[1], loweredAt(layer, t));
       if (!shadow) setLights(prog, lit);
       gl.disable(gl.CULL_FACE);
       for (const b of layer.gpu.boards) {
         if (shadow && !b.shade) continue;
         gl.uniformMatrix4fv(prog.u.uBoard, false, poses[b.plane]);
+        gl.uniform3f(prog.u.uHang, layer.world[0] + slid[0], layer.world[1] + slid[1], b.stays ? 0 : loweredAt(layer, t));
         if (!shadow) gl.uniform4fv(prog.u.uTone, b.tone ? [...b.tone, 1] : [0, 0, 0, 0]);
         gl.bindVertexArray(b.vao);
         gl.drawArrays(gl.TRIANGLES, 0, b.count);
@@ -2098,7 +2100,11 @@ export function createRenderer(gl, opts) {
       const shadow = prog === shadowProg;
       if (layer.gpu.media) prog = extra(gl, shadow ? "mediaShadowProg" : "mediaProg");
       gl.useProgram(prog.p);
-      if (layer.gpu.media) gl.uniformMatrix4fv(prog.u.uPlanes, false, posesFor(layer, t));
+      if (layer.gpu.media) {
+        gl.uniformMatrix4fv(prog.u.uPlanes, false, posesFor(layer, t));
+        const glows = glowsAt(layer, t);
+        if (!shadow) gl.uniform1fv(prog.u.uGlow, Float32Array.from({ length: PLANES }, (_, i) => glows[i] ?? 1));
+      }
       if (layer.gpu.media && !shadow) {
         setLights(prog, lit);
         gl.uniform1f(prog.u.uEmit, 1.0);

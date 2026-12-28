@@ -3,7 +3,7 @@
 // may turn on a pin, and carry other boards with it, as a jointed paper puppet does.
 import { edt, monotone } from "./util.js";
 
-export const PLANES = 20;
+export const PLANES = 24;
 export const BOARD_STRIDE = 7;
 const FRONT = 0, EDGE = 1, BACK = 2, BRASS = 3, WIRE = 4;
 
@@ -132,6 +132,15 @@ export function posesAt(layer, t) {
     poses.push(mul(poses[p.parent], turnAt));
   }
   return poses;
+}
+// How bright the points of light on the wall and on each board are, as a share of their own.
+export function glowsAt(layer, t) {
+  return [layer.glow, ...(layer.planes || []).map((p) => p.glow)].map((v) => {
+    if (!Array.isArray(v)) return v ?? 1;
+    let fn = tracks.get(v);
+    if (!fn) tracks.set(v, (fn = track(v)));
+    return Math.max(0, fn(t));
+  });
 }
 export const placed = (m, [x, y, z]) => [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
 

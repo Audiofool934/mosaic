@@ -47,6 +47,8 @@ Each is a board, sawn round its drawing by `engine/boards.js`: `thick` and `lip`
 Points of light on a plane hang on wires.
 A board given a pin at `at: [x, y]` turns there by `angle`, clockwise in degrees, turns about the pin's upright by `turn`, and moves by `x` and `y` in millimetres; each takes one number or keys, and `sway: { deg, period, phase }` rocks it.
 `parent` names an earlier plane whose board carries it, so a figure can be jointed.
+`glow` on a plane, or on the config for the wall, sets how bright its points of light are, as one number or keys, and `cue` lists the times at which the lights of a settled plane come on, from left to right.
+A plane that `stays` is not lowered between scenes, for a frame that two pictures share.
 In a flow, boards come up as their picture's pieces set out, and go down as they leave.
 A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
 `camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
@@ -54,6 +56,7 @@ A plane with `shade: false` throws no shadow on what lies behind it, as when the
 A camera that comes nearer than a plane passes through it.
 In a flow, a piece leaves from its own plane and lands on the next picture's.
 `examples/depth.json` is a toy theatre with a jointed heron.
+`examples/theatre.json` is a minute of it set to music: `examples/theatre/score.js` holds the notes, `play.mjs` makes the track from them, and the puppets take their keys from the same notes, so nothing has to be found by listening.
 Where a plane far out of focus passes in front of one in focus, the sharp one shows through the blur, so keep the two apart in the frame.
 
 ## A directed camera

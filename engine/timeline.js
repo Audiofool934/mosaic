@@ -583,6 +583,7 @@ export async function loadFilm(source, opts = {}) {
     // they are drawn at, as the boards of a real stage do.
     const planes = [], boards = [];
     layer.planes = [];
+    layer.glow = cfg.glow;
     if ((pic.planes || []).length >= PLANES) throw new Error(`${s.id}: at most ${PLANES - 1} planes.`);
     const solid = pic.regions.map((r) => (r && mediumOf(pic, r)?.code !== MEDIA.light ? 1 : 0));
     solid[0] = 0;
@@ -609,8 +610,13 @@ export async function loadFilm(source, opts = {}) {
       for (const t of A.tiles) if (!solid[t.L] && !lights.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < 14)) lights.push([t.x, t.y]);
       let tone = [0, 0, 0], n = 0;
       for (const t of A.tiles) if (solid[t.L]) { tone = tone.map((v, i) => v + t.lin[i]); n++; }
-      if (a.board) boards.push({ plane: layer.planes.length + 1, shade: a.shade, tone: n ? tone.map((v) => (0.55 * v) / n) : null, mesh: boardMesh(a, solid, at, k, lights) });
-      layer.planes.push({ parent: a.parent ? pic.planes.findIndex((p) => p.name === a.parent) + 1 : 0, depth: a.depth, pivot: at(...a.at), angle: a.angle, turn: a.turn, x: a.x, y: a.y, sway: a.sway });
+      if (a.board) boards.push({ stays: a.stays, plane: layer.planes.length + 1, shade: a.shade, tone: n ? tone.map((v) => (0.55 * v) / n) : null, mesh: boardMesh(a, solid, at, k, lights) });
+      layer.planes.push({ parent: a.parent ? pic.planes.findIndex((p) => p.name === a.parent) + 1 : 0, depth: a.depth, pivot: at(...a.at), angle: a.angle, turn: a.turn, x: a.x, y: a.y, sway: a.sway, glow: a.glow });
+      // Lights with a cue come on one by one, from left to right, at its times.
+      if (a.cue) {
+        const order = lights.slice().sort((p, q) => p[0] - q[0]);
+        for (const t of A.tiles) if (!solid[t.L]) t.cue = a.cue[order.findIndex(([x, y]) => Math.hypot(x - t.x, y - t.y) < 14) % a.cue.length];
+      }
     }
     if (boards.length) layer.boards = boards;
     {
@@ -682,6 +688,7 @@ export async function loadFilm(source, opts = {}) {
       for (const t of at) {
         t.T = kind === "settled" ? s.start - 10 : kind === "laid" ? after + t.seed * 0.8 : s.start;
         t.fall = 0.24;
+        if (t.cue !== undefined && kind !== "flow") { t.T = t.cue; t.fall = 0.12; }
       }
       if (kind === "laid") after += 0.4;
     }
@@ -811,7 +818,7 @@ export async function loadFilm(source, opts = {}) {
 export function packFilm(film) {
   const plain = ({ layer, picture, ...scene }) => scene;
   const layers = film.layers.map((L) => ({
-    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, gather: L.gather, fly: L.fly, move: L.move, planes: L.planes, boards: L.boards, scenery: L.scenery,
+    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, gather: L.gather, fly: L.fly, move: L.move, planes: L.planes, boards: L.boards, scenery: L.scenery, glow: L.glow,
     timing: L.timing, count: L.count, data: L.data, bed: L.bed, lists: drawLists(L), first: L.first, last: L.last,
     // A picture's own schedule has done its work by now, and functions cannot be handed over.
     cfg: { ...L.pic.cfg, lay: undefined, leave: undefined }

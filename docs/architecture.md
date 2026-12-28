@@ -42,11 +42,18 @@ Paper is the least finished of them.
 A picture module may export `planes`, a list of `{ name, depth, draw, shade }`.
 Each stands `depth` millimetres off the wall, and the picture is whole behind it, so a camera that moves sees round it.
 A plane is drawn on the panel where it is to be seen from the camera's first key: its pieces are made smaller by as much as its depth brings them nearer.
+With `config.fit: false` planes keep the size they are drawn at instead, as the boards of a real stage do.
+Each is a board, sawn round its drawing by `engine/boards.js`: `thick` and `lip` are its thickness and the bare wood left round the drawing, in millimetres, `bare: true` lays no pieces on it, and `board: false` leaves its pieces with nothing behind them.
+Points of light on a plane hang on wires.
+A board given a pin at `at: [x, y]` turns there by `angle`, clockwise in degrees, turns about the pin's upright by `turn`, and moves by `x` and `y` in millimetres; each takes one number or keys, and `sway: { deg, period, phase }` rocks it.
+`parent` names an earlier plane whose board carries it, so a figure can be jointed.
+In a flow, boards come up as their picture's pieces set out, and go down as they leave.
 A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
 `camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
+`camera.free` lets it look past the panel, at the wall round it.
 A camera that comes nearer than a plane passes through it.
 In a flow, a piece leaves from its own plane and lands on the next picture's.
-`examples/depth.json` moves through a picture of five depths.
+`examples/depth.json` is a toy theatre with a jointed heron.
 Where a plane far out of focus passes in front of one in focus, the sharp one shows through the blur, so keep the two apart in the frame.
 
 ## A directed camera

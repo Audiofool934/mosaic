@@ -1,4 +1,5 @@
-import { bodyCorners, shapeMedia } from "./media.js";
+import { PLANES, boardMesh, placed, posesAt } from "./boards.js";
+import { MEDIA, bodyCorners, mediumOf, shapeMedia } from "./media.js";
 import { readProject } from "./project.js";
 // The director. A film is a list of scenes on one clock (shots/film-N.json); each scene
 // is a picture, a layer of stones on the one wall. A scene comes in laid from the bare
@@ -9,7 +10,7 @@ import { direct, subjectsOf, tour } from "./director.js";
 import { domeCamera, domeOf, placeIn, wallAt } from "./dome.js";
 import { loadPicture } from "./picture.js";
 import { tessellate } from "./tessellate.js";
-import { FLAG_SHADELESS, FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
+import { FLAG_PLANE, FLAG_SHADELESS, FLAG_STILL, FLAG_TYPE, TEXELS, drawLists, lightDir } from "./renderer.js";
 import { clamp, clamp01, edt, fbm, hash, hexRgb, lerp, monotone, noise1, smoothstep, strSeed, toLinear } from "./util.js";
 
 export const FOVY = (24 * Math.PI) / 180;
@@ -254,6 +255,8 @@ function cameraPath(cfg, panelW, panelH, aspect) {
   // The view never leaves the panel: the width is capped to what the panel can fill,
   // and the centre is held far enough from every edge. A tilted view reaches further
   // up and down the wall, so its height is padded by the tilt.
+  // A free camera may look past the panel, at the wall round it.
+  if (cam.free) return { X, Y, W: (t) => Math.exp(Wl(t)), ...rest() };
   const view = (t) => {
     const k = 1 + 1.6 * Math.sin((Math.abs(tilt(t)) * Math.PI) / 180);
     const side = 1 + 1.6 * Math.sin((Math.abs(orbit(t)) * Math.PI) / 180);
@@ -262,8 +265,8 @@ function cameraPath(cfg, panelW, panelH, aspect) {
     const hh = (w / aspect / 2) * k * 1.04;
     return { x: clamp(X(t), hw, panelW - hw), y: clamp(Y(t), hh, panelH - hh), w };
   };
-  return {
-    X: (t) => view(t).x, Y: (t) => view(t).y, W: (t) => view(t).w,
+  return { X: (t) => view(t).x, Y: (t) => view(t).y, W: (t) => view(t).w, ...rest() };
+  function rest() { return {
     tilt,
     yaw: keyed(cam.yaw, 0),
     roll: keyed(cam.roll, 0),
@@ -273,7 +276,7 @@ function cameraPath(cfg, panelW, panelH, aspect) {
     focusShift: cam.focusShift || 0,
     aperture: cam.aperture,
     drift: cam.drift === undefined ? 0.005 : cam.drift
-  };
+  }; }
 }
 
 // ---------------------------------------------------------------------------
@@ -576,11 +579,16 @@ export async function loadFilm(source, opts = {}) {
       arrivals.push({ a, tiles: A.tiles });
     }
     // A plane's pieces are made smaller by as much as its depth brings them nearer, about where
-    // the camera first looks, so from there the picture is seen as it was drawn.
-    const planes = [];
+    // the camera first looks, so from there the picture is seen as it was drawn. With config.fit false they keep the size
+    // they are drawn at, as the boards of a real stage do.
+    const planes = [], boards = [];
+    layer.planes = [];
+    if ((pic.planes || []).length >= PLANES) throw new Error(`${s.id}: at most ${PLANES - 1} planes.`);
+    const solid = pic.regions.map((r) => (r && mediumOf(pic, r)?.code !== MEDIA.light ? 1 : 0));
+    solid[0] = 0;
     for (const a of pic.planes || []) {
       const c = a.crop, home = [layer.cam.X(s.start), layer.cam.Y(s.start)];
-      const dist = layer.cam.W(s.start) / (2 * Math.tan(FOVY / 2) * aspect), k = 1 - a.depth / dist;
+      const dist = layer.cam.W(s.start) / (2 * Math.tan(FOVY / 2) * aspect), k = cfg.fit === false ? 1 : 1 - a.depth / dist;
       if (k < 0.05) throw new Error(`${s.id}: the plane ${a.name} is behind the camera; it first stands ${Math.round(dist)} mm off the wall.`);
       const A = tessellate(Object.assign({}, pic, { GW: c.GW, GH: c.GH, W: c.W, H: c.H, ox: c.ox, oy: c.oy, label: a.label, color: a.color, seed: strSeed(a.name) }));
       for (const t of A.tiles) {
@@ -589,11 +597,23 @@ export async function loadFilm(source, opts = {}) {
         t.quad = t.quad.map(([u, v]) => [u * k, v * k]);
         t.a *= k; t.b *= k; t.arc *= k;
         t.plane = a.name;
-        if (!a.shade) t.flags = FLAG_SHADELESS;
+        t.flags = (a.shade ? 0 : FLAG_SHADELESS) + FLAG_PLANE * (layer.planes.length + 1);
         t.depth = a.depth / 1000;
-        tiles.push(t);
       }
+      if (a.bare) A.tiles.length = 0;
+      for (const t of A.tiles) tiles.push(t);
       planes.push(A.tiles);
+      const at = (x, y) => [home[0] + (x - home[0]) * k, home[1] + (y - home[1]) * k];
+      // One wire to each light, though a light may be a few pieces.
+      const lights = [];
+      for (const t of A.tiles) if (!solid[t.L] && !lights.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < 14)) lights.push([t.x, t.y]);
+      let tone = [0, 0, 0], n = 0;
+      for (const t of A.tiles) if (solid[t.L]) { tone = tone.map((v, i) => v + t.lin[i]); n++; }
+      if (a.board) boards.push({ plane: layer.planes.length + 1, shade: a.shade, tone: n ? tone.map((v) => (0.55 * v) / n) : null, mesh: boardMesh(a, solid, at, k, lights) });
+      layer.planes.push({ parent: a.parent ? pic.planes.findIndex((p) => p.name === a.parent) + 1 : 0, depth: a.depth, pivot: at(...a.at), angle: a.angle, turn: a.turn, x: a.x, y: a.y, sway: a.sway });
+    }
+    if (boards.length) layer.boards = boards;
+    {
     }
     // The bed's ownership texture holds this many, and the 65536th stone shares its number with
     // an empty patch, so its mortar alone is left bare.
@@ -623,7 +643,8 @@ export async function loadFilm(source, opts = {}) {
       if (reg.ripple) t.ripple = reg.ripple;
       // A region set `raise` stands that many millimetres off the wall, as relief does.
       if (reg.raise) t.raise = reg.raise / 1000;
-      if (t.depth) t.raise = (t.raise || 0) + t.depth;
+      // Off its board by enough that its low end clears the wood.
+      if (t.depth) t.raise = (t.raise || 0) + t.depth + 0.0008;
     });
     shapeMedia(pic, tiles);
 
@@ -741,6 +762,8 @@ export async function loadFilm(source, opts = {}) {
       continue;
     }
     const kind = (s.in && s.in.type) || "laid";
+    if (L.boards) L.scenery = { drop: (1.6 * L.H) / 1000, up: kind === "flow" ? [s.in.launch[0], s.in.land[0] + 0.2] : null, down: null };
+    if (kind === "flow" && prev?.scenery) prev.scenery.down = [...s.in.launch];
     if (s.at) {
       // Pictures placed with at share one wall, whose top left corner is the world origin,
       // and keep their place when they flow in from the picture before them.
@@ -788,13 +811,13 @@ export async function loadFilm(source, opts = {}) {
 export function packFilm(film) {
   const plain = ({ layer, picture, ...scene }) => scene;
   const layers = film.layers.map((L) => ({
-    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, gather: L.gather, fly: L.fly, move: L.move,
+    scene: film.scenes.indexOf(L.scene), W: L.W, H: L.H, world: L.world, grout: L.grout, wet: L.wet, flicker: L.flicker, ripple: L.ripple, rise: L.rise, settle: L.settle, gather: L.gather, fly: L.fly, move: L.move, planes: L.planes, boards: L.boards, scenery: L.scenery,
     timing: L.timing, count: L.count, data: L.data, bed: L.bed, lists: drawLists(L), first: L.first, last: L.last,
     // A picture's own schedule has done its work by now, and functions cannot be handed over.
     cfg: { ...L.pic.cfg, lay: undefined, leave: undefined }
   }));
   const film2 = { table: { ...film.table, scenes: film.table.scenes.map(plain) }, fps: film.fps, aspect: film.aspect, no: film.no, scenes: film.scenes.map(plain), layers };
-  return { film: film2, transfer: layers.flatMap((L) => [L.data.buffer, L.bed.own.buffer, L.bed.own2.buffer, L.bed.sin.buffer]) };
+  return { film: film2, transfer: layers.flatMap((L) => [L.data.buffer, L.bed.own.buffer, L.bed.own2.buffer, L.bed.sin.buffer, ...(L.boards || []).map((b) => b.mesh.buffer)]) };
 }
 
 // Each film unpacked has scenes of its own, so one packed film can be drawn by several mosaics.
@@ -1044,6 +1067,11 @@ function flowInto(film, A, B, flow) {
       b.launch = l0 + u * (l1 - l0) + jit;
       b.T = Math.max(d0 + u * (d1 - d0) + jit, b.launch + 0.25);
       b.src = toWorld(A, a.x, a.y);
+      if (a.depth) {
+        // It leaves from where its board has it by then.
+        const at = placed(posesAt(A, b.launch)[Math.floor(a.flags / FLAG_PLANE)], [...b.src, a.depth]);
+        b.src = [at[0], at[1]];
+      }
       b.srcLin = a.lin2;
       b.srcEmit = a.stone.emit || 0;
       b.srcMedium = a.medium;

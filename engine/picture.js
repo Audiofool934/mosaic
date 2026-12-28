@@ -126,7 +126,9 @@ export async function loadPicture(source, baseURL = globalThis.location?.href) {
     if (!box) continue;
     const crop = { GW: box.gw, GH: box.gh, W: box.gw / res, H: box.gh / res, ox: box.x0 / res, oy: box.y0 / res, px: box.x0, py: box.y0, res, regions, REG };
     const r = paintRasters(crop, new Uint8Array(box.gw * box.gh), new Uint8ClampedArray(box.gw * box.gh * 4), draw);
-    pic.planes.push({ name: a.name, depth: a.depth, shade: a.shade !== false, label: r.label, color: r.color, crop });
+    if (a.parent && !pic.planes.some((p) => p.name === a.parent)) throw new Error(`${path}: the plane ${a.name} hangs on ${a.parent}, which must be listed before it.`);
+    pic.planes.push({ name: a.name, depth: a.depth, shade: a.shade !== false, bare: !!a.bare, board: a.board !== false,
+      thick: a.thick ?? 9, lip: a.lip ?? 5, pin: a.at ? a.pin ?? 5 : 0, at: a.at || [W / 2, H], parent: a.parent, angle: a.angle, turn: a.turn, x: a.x, y: a.y, sway: a.sway, label: r.label, color: r.color, crop });
   }
   if (regions.length > 255) throw new Error(`${path}: ${regions.length} regions, at most 255`);
   return pic;

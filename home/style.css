@@ -248,7 +248,8 @@ h2, h3 { margin: 0; font-weight: 400; }
 @media (prefers-reduced-motion: reduce) { .layer, .layer.whole { transition: none; } }
 .mediums { grid-template-columns: repeat(6, minmax(0, 1fr)); width: calc(var(--bands) + 2 * var(--gold)); padding-inline: var(--gold); }
 .mediums li { padding-inline: 8px; text-align: center; }
-.mediums .stone-button { margin-bottom: 9px; }
+.mediums .stone-button { margin-bottom: 9px; padding-inline: 9px; }
+.mediums .type { --cell: 2.6px; }
 .mediums p { font-size: 12.5px; }
 .media .wall-note { min-height: 1.5em; }
 /* Where the picture is small its names stand alone, since their words would crowd it. */

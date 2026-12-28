@@ -1,3 +1,4 @@
+import { bodyCorners, shapeMedia } from "./media.js";
 import { readProject } from "./project.js";
 // The director. A film is a list of scenes on one clock (shots/film-N.json); each scene
 // is a picture, a layer of stones on the one wall. A scene comes in laid from the bare
@@ -295,6 +296,7 @@ function buildInstances(layer, aspect) {
       area += a[0] * b[1] - b[0] * a[1];
     }
     if (area < 0) pts = pts.reverse();
+    if (t.body) pts = bodyCorners(t);
     const s = Math.min(t.a, t.b);
     const st = t.stone;
     const mat = st.mat;
@@ -321,12 +323,14 @@ function buildInstances(layer, aspect) {
     data.set([X, Y, t.T, t.seed], o);
     data.set([pts[0][0], pts[0][1], pts[1][0], pts[1][1]], o + 4);
     data.set([pts[2][0], pts[2][1], pts[3][0], pts[3][1]], o + 8);
-    data.set([lin[0], lin[1], lin[2], mat], o + 12);
-    data.set([thick, bevel, tx, ty], o + 16);
-    data.set([st.emit || 0, lift, drop, fall], o + 20);
+    data.set([lin[0], lin[1], lin[2], mat + 10 * (t.medium || 0)], o + 12);
+    // A piece that is not stone is thin, and keeps the bend of its course where a stone keeps
+    // its bevel, in turns of its path for each metre, with y up.
+    data.set(t.body ? [0.0003, -t.body.bend * 1000, t.body.drift ? t.body.drift / 1000 : tx, t.body.drift ? 9 : ty] : [thick, bevel, tx, ty], o + 16);
+    data.set([st.emit || 0, t.body ? t.body.lift / 1000 + (t.raise || 0) : lift, drop, fall], o + 20);
     data.set([t.U === undefined ? NEVER : t.U, t.exitAng || 0, t.exitV || 0, lit ? t.from[2] / 1000 : t.entryAng === undefined ? 1000 : t.entryAng], o + 24);
     data.set([src[0], src[1], t.launch === undefined ? NEVER : t.launch, t.dAng || 0], o + 28);
-    data.set([sLin[0], sLin[1], sLin[2], t.srcEmit || 0], o + 32);
+    data.set([sLin[0], sLin[1], sLin[2], (t.srcEmit || 0) + 100 * (t.srcMedium || 0)], o + 32);
     data.set([t.ignite === undefined ? -NEVER : t.ignite, t.extinguish === undefined ? NEVER : t.extinguish, t.ripple || 0, flags * 10 + exitDur], o + 36);
   }
   return data;
@@ -588,6 +592,7 @@ export async function loadFilm(source, opts = {}) {
       // A region set `raise` stands that many millimetres off the wall, as relief does.
       if (reg.raise) t.raise = reg.raise / 1000;
     });
+    shapeMedia(pic, tiles);
 
     // Arrival into the scene.
     const base = tiles.filter((t) => !t.arrival);
@@ -998,6 +1003,7 @@ function flowInto(film, A, B, flow) {
       b.src = toWorld(A, a.x, a.y);
       b.srcLin = a.lin2;
       b.srcEmit = a.stone.emit || 0;
+      b.srcMedium = a.medium;
       let dAng = b.ang - a.ang;
       dAng = ((dAng + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
       b.dAng = dAng;

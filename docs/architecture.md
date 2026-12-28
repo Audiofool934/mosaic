@@ -21,6 +21,22 @@ The resulting geometry represents individual stones with thickness and bevels, n
 The frame darkens a little toward its edges, round and measured against its longer side, so a tall frame darkens toward its ends no more than a wide one toward its sides.
 The studio and exports both use this renderer.
 
+## Other media
+
+A picture is cut into pieces that each have a place, a direction, a colour, and a life in time, and stone is one body those pieces can take.
+`config.medium` names another for the whole picture, and a region's own `medium` names one for that region: `paint`, `thread`, `sequin`, `paper`, or `light`.
+It may also be `{ kind, length, width }`, with the length and width counted in the region's stone size.
+`engine/media.js` gives each piece its body: how far it runs along its course, stopping where the course stops, and how it bends there.
+A region's `drift`, in millimetres a second, sends the pieces of a painted, stitched, or lit region along their courses, as a function of time alone.
+Laid paint is drawn on and laid thread is pulled through in place, instead of falling.
+In a flow between two media, a piece leaves as what it was, changes on its way, and lands as what it is.
+`examples/media.json` takes one picture through stone, paint, light, and thread.
+
+A layer with any piece that is not stone is drawn by a second build of the stone programs, with `MEDIA` defined.
+A layer of stone alone is drawn by the programs it always had, so its frames do not change.
+The shadow pass cuts each piece to the same outline as the picture pass.
+All media are still drawn as thin pieces near the wall, and paper is the least finished of them.
+
 ## A directed camera
 
 A picture whose config sets `camera: { direct: true }` has no camera keys of its own: `engine/director.js` makes them when the film is built.

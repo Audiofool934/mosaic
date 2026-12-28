@@ -171,6 +171,7 @@ With `worker: true`, each picture of such a wall is cut in its own worker, which
 The wall is drawn from the moment the first picture is ready, and the others join it as they finish, one to an animation frame, so no frame waits on more than one picture's upload; `controller.ready` resolves once all of them have.
 A page out of sight draws no frames, so pictures that finish while it is hidden join once it is shown.
 `setView({ frame: { x, y, w } })` looks straight at part of the wall, in the wall's millimetres, instead of following the scene's camera.
+`setView({ turn, rise })` walks the view round what the scene's camera looks at, by up to 60 degrees to either side and 40 up or down, so a pointer can turn a theatre.
 A frame can also be a function of the film time, read once for every frame drawn, so a page can follow its own scroll, or move its view as its film plays; `requestFrame()` draws once on the next animation frame.
 A picture whose config sets `rows: true` lists its stones by height, so each frame draws only the stones within reach of its view.
 A wide picture whose config sets `columns`, a width in millimetres, lists its stones along the wall, and each frame draws only those seated within a column of its view, as far out as the shadows they can throw into it.
@@ -202,69 +203,27 @@ A browser may take back a canvas's WebGL context, as a phone short of memory doe
 While the context is lost, `setPointer`, `setLamp`, and `requestFrame` do nothing.
 A film cut in a worker can be drawn again without cutting it again: `mosaic.cut` hands it over, `cutProject(project)` cuts one without drawing it, and `createMosaic(canvas, { cut })` draws it.
 
-The project page is such a wall.
-`home/wall.js` sets the name on the first screen, in white marble with its AI inlaid in gold, in front of four scenes from `examples/landscapes.js`: moonlit water, dunes at dusk, sweeping currents, and peaks at first light.
-Each scene is drawn on a stage 1600 by 900 millimetres, scaled evenly until it covers the first screen, the way a cover image fills a frame: a narrow screen cuts its sides around the scene's focus, while a wide one cuts its foot.
-A narrow screen shows the stage scaled up, so the moon and the sun shrink with how little of the stage it shows, to about half their size on a phone.
-The name is set on one line on every screen, a phone's included, so the word reads whole, with its AI in gold in the middle of it.
-Given a `total` width, a scene is drawn as a panorama that keeps the first screen as it is and runs on to the right with more of the same: more stars and reeds by the water, more rows of dunes, the currents carried on, and more peaks.
-Where motion is welcome and the screen is tall enough, the page's screens stand side by side along one wide wall that scrolls sideways: the first screen, then each room.
-The wheel scrolls it sideways as it would scroll a page down, gliding there, and a trackpad's sideways stroke, the keys, touch, links, the bar, an address naming a part of the page, and the browser's back and forward all move along it.
-`wideFilm` in `home/wall.js` sets the whole wall in one film: the name, then the page's own blocks in front of each scene in turn as a panorama along all of the screens.
-The name is set on the wall with the scenes, not in front of them: it holds its place, since every scene leaves a hole the shape of the name, but the stones flying past in a flow may cross it for a moment.
-The page marks its blocks with `data-wall`: an emblem is a picture or film the page shows, which the wall frames in gold; a frame is the gold alone, round openings the page fills; and a sample is a square of one material, its stones following a disc in a square field, set in the wall in a thin gold rim.
-Each sample is an inset of the wall, so the pointer moves only the stones of the sample it is on, in a small curl, and the wall round the samples stays still; the method's live band is an inset the same way.
-The gold of every frame and rim is a region set `still`, whose stones never answer the pointer, so a frame holds still from whichever side the pointer comes.
-The method, materials, and gallery rooms have no slab naming them: each shows its picture, samples, or works across the middle of the room, and names them only in the slabs under them.
-The method's picture is the heron by the moon in four bands, each a stage of it, in one gold frame: the flat drawing, its courses, and its cut stones are images that `tools/media.mjs` renders from `examples/nocturne.js`, and the fourth band is live, an opening the wall fills with the rest of the same picture in its own stones, which lift under the pointer like the rest of the wall.
-On a phone the method's picture is a vine scroll, `examples/vine.js`, the running ornament of Roman and Byzantine mosaic, in four bands down the room, each as wide as the room and named on a small tag in its top left corner.
-A gold stem winds down a panel of deep blue glass, and at each swing a tendril springs from it and spirals in to a rosette of marble, clay, and gold.
-Each band holds one swing and its rosette, so the bands are alike, and the stem runs on unbroken through the four stages: a flat drawing, courses, cut stones, and, live in the wall, finished stones.
-The bands end where the vine's `BANDS` say, so the images, the live band, and the page agree.
-On both, the live band shows the light its stage is named for: while it is in view, the wall's lamp sweeps slowly across it and rests at its far side, so its stones catch the light one at a time, and the wall draws only while the lamp moves.
-The wall is laid outward from behind the name, or from the middle of the screen the page opens on, and then every few seconds one scene flows into the next on every screen at once, the stones of each screen flying within it, out from its middle, as the first screen's run out from behind the name.
-A flow waits while the page is being scrolled, so the wall never moves two ways at once, and a button pauses the scenes where they are.
-The bare bed is a deep slate, on the wide wall, in the column, and in the studio's frame, so a flow never flashes pale, and a stone the pointer lifts shows the same plain slate under it.
-The wall's canvas is a screen wide, with a margin either side, and follows the scroll, and each scene draws only the screens near the one in view.
-On a phone, with motion reduced, or on a short screen, the page scrolls down as a column of rooms instead, each a screen high, which the browser settles on one at a time; it is laid over the first scene, which runs on below the first screen to a long wave, where a second picture painted from the page's layout takes over.
-Unless motion is reduced, the column's first screen then flows from scene to scene in the wide wall's chain, but only while the first screen is in view.
-On a phone the column scrolls freely, one long wall with no room to stop at, and its words are few: the bar stands in two rows at the foot of the screen, the first screen says the page is better viewed on a desktop, there is no intro slab and no sound, and each room shows its work with no more than a name.
-Under the first screen each room is as tall as its work, a short way below the one above it, and a room's pages run on as one.
-A screen's height, which the first screen and the rooms take, is read from the window as `--screen-h` rather than left to `100svh`, which Safari on a phone gives too short just after a reload and corrects only while the page is open.
-Every new height is taken until the reader first touches the page, while the browser may still be settling its bars; after that, where no pointer hovers, only a new width brings a new height, so the bars coming and going as the page scrolls move nothing.
-The studio cuts its picture again whenever its frame changes size.
-`home/rooms.js` makes sure a deliberate turn of the wheel always reaches the next room in the column where a browser would snap a short scroll back, and leaves scrolling itself to the browser.
-The name's letters are drawn as shapes in `examples/letters.js` rather than set in a typeface, so the word is cut the same in every browser; `examples/inscription.json` sets the name in front of all four scenes, flowing into one another in turn, as a film of its own.
-`home/bar.js` and `home/nav.js` set a bar of black glass over the top of the page, naming its sections in marble stone type, in a small canvas of its own at the screen's full resolution, with a link over each name.
-The section in view is inlaid in gold, and the bar's own film flows the gold from name to name as the page moves.
-On a narrow screen the names close up, and where that would make their stones too small to read they stand in two rows.
-Its stones never lift under the pointer: the pointer holds a lamp over the bar instead, so the glass glitters and the name under it is lit, and a keyboard's focus is lit the same way.
-The bar's lens is narrow, so it looks straight down at the whole bar and the lamp's reflection lands under the pointer.
-The page's words are set the same way, on slabs of black glass in a thin gold rim: `home/slab.js` draws each slab marked `data-slab` as a picture of its own, its millimetres CSS pixels, with its headings, labels, and buttons in stone type over the glass, marked `data-type`, recesses of darker glass under buttons and code, marked `data-well`, and lines of gold, marked `data-rule`.
-The glass round each line of stone type is laid on the type's own grid, a square stone to each cell, as round the letters of an inscription, so no stone of the plate's courses strays among the letters and even small type keeps its shape.
-The bar lays the glass round each of its names the same way.
-`home/slabs.js` sizes each line of stone type from its cell, so the page lays out around it, and sets it on more lines, from `data-type-narrow`, where it would not fit its slab; then it cuts and lights every slab at the screen's full resolution, the ones in view first, and keeps each as a still canvas behind the slab's words.
-The camera stands four metres from every slab with a lens just wide enough for it, so it looks almost straight down and the whole slab stays within its reach.
-The pointer holds the bar's lamp over the slab it is on, and so does a keyboard's focus: that slab is drawn again from the stones its still was cut into, on a canvas of its own, live over its still while the lamp is held, so it lights at once, even when the pointer goes straight from one slab to the next.
-Where a pointer can hover, the slabs near the screen keep their cuts, and a slab further off lets its cut go and is cut again when it comes near.
-A finger lights no slab: it would hide the lamp, and the lamp takes a graphics context of its own, which a phone can ill spare.
-The gallery hangs every work at once in two rows, each in its frame with a slab under it for its plaque: each row's frames stand as high as each other and both rows reach the same width, so the hang's four outer edges are straight, and a work whose shape differs a little from its frame's is cropped to it; a film plays by itself while it is in view, unless motion is reduced, and any work opens whole, uncropped, as large as the screen allows, with its caption.
-On a phone the works hang without their plaques in one column, the four films and then the two pictures side by side, and the materials' eight samples hang two to a row, each named on a small tag under it.
-The studio's room holds the whole studio in a frame on the page, with `home/atelier.js`, so nobody leaves the page for it: it lays the studio's own artwork, its film, one of three flat paintings `tools/media.mjs` renders from the examples, or an image of one's own, dropped on the frame or chosen, in glass, stone, or gold, with fine, balanced, or bold stones.
-The slab under the frame also changes the light, looks closer, lets the stones move under the pointer or holds them, saves what is in the frame as a PNG, and plays and scrubs the film; the gallery's link to scrub its film opens it there.
-The slab keeps one layout whatever is laid, so the wall cut round it never moves: the material and the stone size are dimmed for the artwork and the film, which bring their own, and the film's transport shows only in the status line.
-`site/` stays the standalone studio that ships with the skill.
-The project page itself does not ship with the skill; `examples/page-wall/` is the small, general version that does, a wall cut around the blocks of any page that marks them with `data-wall`.
-The studio takes its whole room, its frame as large as the screen allows; an image of one's own whose shape is far from the frame's, as a portrait, is laid whole on a surround of dark glass rather than cut to fit, while the page's own paintings always fill the frame, cropped round a focus.
-The frame's gold reaches out as far as the slab under it on either side, as the gallery's frames reach as far as their plaques and the method's as far as the slab naming its bands.
-On a phone the frame stands as tall as 4 by 5, so a photo taken upright fills it, or less where the screen is short, and the slab keeps only the paintings, the upload, the material, the stone size, and saving.
-A chosen button, like a chosen picture, glows in a ring of gold.
-The last room sets the skill for a coding agent, with the command line, across the room, its words beside its code, and the colophon under it as a band of four columns; on a phone one stands under the other, with only their names, the commands, and the licence.
+## The project page
+
+The project page scrolls down past live pictures drawn by this engine in the visitor's browser, set in ordinary type on a pale wall.
+`home/live.js` keeps each of them: the picture is cut in a worker once it comes within about a screen of view, one picture at a time, and is drawn over a still from `home/media/` when it is ready.
+It draws only while it is in view, is cut again when its shape changes, and gives its graphics context back when it is far off, so the page never holds more contexts than it needs.
+A live picture that draws slowly is given fewer pixels, and one that is still slow stops moving by itself.
+Without WebGL2 the stills stay, and with reduced motion nothing moves by itself and each change is a cut.
+`home/first.js` and `home/pictures.js` hold the page's own films as functions of plain arguments.
+The first screen is `firstFilm` in `home/first.js`: each letter of the name is a board standing off a wall of glass stones, covered in one of the six media, and the I is lamps that light what stands beside it.
+The phrase and the three links under it are inlaid in the wall's own stones, from outlines of Marcellus, and `layout` gives the page their places for the links over them.
+The film's clock is where the light stands: it opens on the lit I alone, the light comes up, and then it wanders over the letters or follows the pointer.
+The six media from close by are `closeFilm`: the page's scroll is its clock, lingering at each medium's stop and hurrying between them.
+The theatre is `theatreFilm`, the inlet of `examples/depth/shore.js`, which the pointer or a slider walks round with `setView({ turn })`.
+The studio, `home/atelier.js`, makes an image in any of the six media, and each change is a short film that flows from the picture before it.
 The image is read on the page, cropped to the frame, and analysed and cut in a worker by `home/image.js`, so the page stays responsive, and it never leaves the browser.
-`home/main.js` measures the layout, has the pictures cut in workers, keeps the canvas moving with the scroll, and cuts the wall again when a new size reflows the page, on the screen that was in view.
-A part of the page whose context is lost and not restored within a moment, the wall, the bar, the studio, or a slab's easel, is laid again on a fresh canvas, with `home/context.js`, and the page gives back the context of every canvas it is done with.
-The name is laid first, and the page waits there until the pictures it lays next have been cut, so none appears half laid; the wide wall's scenes flow only once every one of them has been cut.
-Nothing is drawn while the stones are still: a column of rooms rests once laid, and the wide wall between flows.
+An image of one's own whose shape is far from the frame's, as a portrait, is laid whole on a dark surround rather than cut to fit.
+The method shows one picture at four stages, wiped one over another, from images that `tools/media.mjs` renders from `examples/nocturne.js`.
+A picture whose context is lost and not restored within a moment is made again on a fresh canvas, with `home/context.js`.
+The name's letters are drawn as shapes in `examples/letters.js` rather than set in a typeface, so the word is cut the same in every browser.
+`site/` stays the standalone studio that ships with the skill.
+The project page itself does not ship with the skill; `examples/page-wall/` shows how a page of one's own can be a live wall, cut around the blocks it marks with `data-wall`.
 Images imported through that studio are processed locally.
 An application that loads remote image URLs still needs the server's normal cross-origin permission to read those images.
 

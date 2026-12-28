@@ -138,7 +138,7 @@ export async function createMosaic(canvas, options = {}) {
   // every part of a long, low panel, as at a plaque seen head on.
   const fovy = options.fov ? clamp(finite(options.fov, 0), .05, 90) * Math.PI / 180 : FOVY;
   let samples = Math.round(clamp(finite(options.samples, 1), 1, 16));
-  let view = { zoom: 1, light: 0, frame: null }, frameNow = null;
+  let view = { zoom: 1, light: 0, frame: null, turn: 0, rise: 0 }, frameNow = null;
   let time = 0, playing = false, disposed = false, lost = false;
   // Played toward a time, the film runs there at `rate`, backward if it lies behind, and
   // stops on it.
@@ -181,7 +181,7 @@ export async function createMosaic(canvas, options = {}) {
   // join a wall later are drawn by the same renderer.
   const timeline = {
     cameraAt(t) {
-      const c = framed(base.cameraAt(t), t), z = view.zoom;
+      const c = turned(framed(base.cameraAt(t), t)), z = view.zoom;
       return { ...c, eye: c.eye.map((v, i) => c.target[i] + (v - c.target[i]) / z), dist: c.dist / z, focus: c.focus / z, w: c.w / z };
     },
     // The lens's colour fringes can be turned off, for a flat plaque the lens looks straight at.
@@ -294,6 +294,14 @@ export async function createMosaic(canvas, options = {}) {
       progress(`A picture could not join the wall: ${error.message}`);
     }
     joined?.();
+  }
+  // The view can stand round to the side of what it looks at, and above or below it, by `turn`
+  // and `rise` degrees, on top of the scene's own camera, as a visitor walks round a work.
+  function turned(c) {
+    if (!view.turn && !view.rise) return c;
+    const a = view.turn * Math.PI / 180, b = view.rise * Math.PI / 180, [x, y, z] = c.eye.map((v, i) => v - c.target[i]);
+    const y1 = y * Math.cos(b) + z * Math.sin(b), z1 = z * Math.cos(b) - y * Math.sin(b);
+    return { ...c, eye: [c.target[0] + x * Math.cos(a) + z1 * Math.sin(a), c.target[1] + y1, c.target[2] + z1 * Math.cos(a) - x * Math.sin(a)] };
   }
   // A frame looks straight at part of the panel instead of following the scene's camera. On a
   // wall of pictures placed with at, it is in the wall's own millimetres.
@@ -491,7 +499,8 @@ export async function createMosaic(canvas, options = {}) {
     },
     setView(next = {}) {
       ensure();
-      view = { zoom: clamp(finite(next.zoom, view.zoom), 1, 3), light: clamp(finite(next.light, view.light), -2, 2), frame: next.frame === undefined ? view.frame : next.frame || null };
+      view = { zoom: clamp(finite(next.zoom, view.zoom), 1, 3), light: clamp(finite(next.light, view.light), -2, 2), frame: next.frame === undefined ? view.frame : next.frame || null,
+        turn: clamp(finite(next.turn, view.turn), -60, 60), rise: clamp(finite(next.rise, view.rise), -40, 40) };
       redraw();
     },
     // Draws once on the next animation frame, for a view that reads its frame as it draws.

@@ -2,8 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadPicture } from "../engine/picture.js";
 import { INSETS, INSET_REACH, TRAIL, insetRadius, insetsNear, markTrail, wallInsets } from "../engine/renderer.js";
-import { methodPicture, vinePicture, wallPicture } from "../home/wall.js";
-import { BANDS, config as vine } from "../examples/vine.js";
 
 const close = (actual, expected, message) => {
   assert.equal(actual.length, expected.length, message);
@@ -49,29 +47,4 @@ test("a picture rejects insets that are not [x, y, w, h] in millimetres", async 
   for (const insets of [[[0, 0, 10]], [[0, 0, -10, 10]], [[0, 0, 10, Number.NaN]], {}]) {
     await assert.rejects(loadPicture(picture(insets)), /insets must be a list/);
   }
-});
-
-test("the page sets each material sample into its wall as an inset, and nothing else", () => {
-  const blocks = [{ kind: "sample", material: "gold", x: 731, y: 150, w: 190, h: 190 }, { kind: "sample", material: "silver", x: 941, y: 150, w: 190, h: 190 }, { kind: "emblem", x: 100, y: 500, w: 300, h: 200 }];
-  const { config } = wallPicture({ width: 1440, height: 900, hero: 900, scale: 1.11, blocksOnly: true, blocks });
-  assert.equal(config.insets.length, 2);
-  close(config.insets[0], [731, 150, 190, 190].map((v) => v * 1.11), "the gold sample, in the wall's millimetres");
-});
-
-test("the page's gold frames hold still under the pointer, and the method's live band is an inset", () => {
-  const { regions } = wallPicture({ width: 1440, height: 900, hero: 900, scale: 1.11, blocksOnly: true, blocks: [] });
-  assert.equal(regions().find((r) => r.name === "frame").still, true);
-  assert.deepEqual(methodPicture({ w: 400, h: 600 }).config.insets, [[0, 0, 400, 600]]);
-});
-
-test("the vine's bands run down its panel in order, and its live band is its foot, an inset of its own", () => {
-  assert.ok(BANDS.every((y, i) => y > (BANDS[i - 1] ?? 0) && y < vine.panel.h), `bands ${BANDS} within ${vine.panel.h} mm`);
-  // A band as tall as the foot's own shape is scaled, not cropped, and moves on its own.
-  const w = 300, h = (300 * (vine.panel.h - BANDS[2])) / vine.panel.w;
-  const band = vinePicture({ w, h });
-  assert.deepEqual(band.config.insets, [[0, 0, w, h]]);
-  assert.ok(Math.abs(band.config.res - vine.res / (w / vine.panel.w)) < 1e-9, "the band keeps the vine's raster density");
-  // Its rosette's heart is centred where the rosette is, in the band.
-  const heart = band.regions().find((r) => r.name === "heart-3");
-  assert.ok(heart.center[0] > 0 && heart.center[0] < w && heart.center[1] > 0 && heart.center[1] < h, `the last rosette's heart ${heart.center} lies in the band`);
 });

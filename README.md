@@ -2,7 +2,8 @@
 
 ![Moon over still water, an original mosaic made with the shared engine](site/preview.jpg)
 
-An old craft in a new hand: make physical mosaic art together with your agent.
+Physical art in the digital world: pictures and films built from thousands of separate pieces that catch the light, made together with your agent.
+It begins with mosaic, an old craft in a new hand.
 Thousands of individually cut stones follow the contours of a picture, catch the light, cast shadows, and move beneath your pointer.
 Glass, marble, gold, and mortar share one WebGL2 engine across the browser studio, still images, and animated films.
 
@@ -170,7 +171,7 @@ For example, after serving the build at `/mosaic/`, embed the complete studio wi
 For a custom interface, import `createMosaic` from `engine/runtime.js` and attach it to your own canvas.
 To cut a wall around the words of an existing page, start from `examples/page-wall/`: its page marks blocks with `data-wall`, and `wall.js` lays the stones around them.
 The [architecture guide](docs/architecture.md) explains the controller and how to keep the stones, lighting, pointer response, and exports in sync.
-It also covers cutting stones in a worker and walls of several pictures that a page scrolls across, as the project page does.
+It also covers cutting stones in a worker and walls of several pictures that a page scrolls across.
 
 ## What this alpha does
 
@@ -203,8 +204,8 @@ npm run test:browser
 npm run build
 ```
 
-The project page is itself a live wall, cut in the visitor's browser around the page's own layout.
-Its few pictures, the method plate, the short film, the share image, and the still shown without WebGL2, are rendered from `examples/` by the same engine.
+The project page draws its large pictures live, cut in the visitor's browser.
+Its stills, the method's four stages, the short film, and the share image are rendered from `examples/` by the same engine.
 The gallery's other works, in `home/works/`, were made by agents with the skill or in the sketchbook the engine came from, and [provenance](docs/provenance.md#gallery-works) records each source.
 Run `npm run media` after a visual change to render them again; it needs the same Chromium and FFmpeg as capture.
 

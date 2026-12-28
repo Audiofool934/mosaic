@@ -100,3 +100,13 @@ A scene's `picture` can be a module path, or `{ "module": "./scenes.js", "export
 For a first film, inspect the timeline implementation and adapt a small two-scene test before scaling to a long sequence.
 Scenes can also export `events` for ignition, dissolution, and bursts, or `arrivals` for separately tessellated figures.
 These are advanced authored effects, not inferred motion from a source image.
+
+## Other media
+
+`config.medium` names what the whole picture is made of, and a region's own `medium` what that region is: `stone`, `paint`, `thread`, `sequin`, `paper`, or `light`.
+It may also be `{ kind, length, width }`, with the length and width counted in the region's stone size.
+Give a region of paint, thread, or light a `drift`, in millimetres a second, to send its pieces along their courses.
+Points of light bring their own light, so set the picture's `light.exposure` low, near 0.1, with a near-black `light.grout`, and give the project a `bloom` such as `{ "power": 0.8, "floor": 0.9 }`.
+Two scenes of one drawing in two media, the second coming in with a `flow`, turn one into the other piece by piece.
+`examples/media.json` takes one picture through stone, paint, light, and thread, and `examples/depth.json` builds a theatre of painted boards.
+Paper is the least finished of the media, so inspect it closely before showing it.

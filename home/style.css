@@ -1,507 +1,215 @@
+/* The page hangs its pictures on a wall the grey of the heron's wing, and lets the live ones
+   fill the screen. Its colours are the pictures' own: the night's ink, the moon, the beak. */
+@font-face { font-family: Marcellus; src: url("fonts/marcellus.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; font-weight: 400; src: url("fonts/alegreya-sans-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url("fonts/alegreya-sans-700.woff2") format("woff2"); font-display: swap; }
+
 :root {
-  color-scheme: dark;
-  /* On the wall: light ink over dark stones, and over the bare bed while they are laid. */
-  --light: #efebe1;
-  --light-muted: #c3cbc6;
-  --gilt: #d9b674;
-  /* On the slabs of black glass set on it: marble ink, as the bar's names are. */
-  --marble: #e9e4d3;
-  --marble-muted: #aeb1a9;
-  --glass: #0b0f13;
-  --well: #06080b;
-  --rim: #b8924f;
-  /* The sea's colour, behind the wall: it shows before the stones are cut, and wherever a fast
-     scroll outruns the canvas, so neither flashes pale. */
-  --ground: #12303f;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --gutter: clamp(20px, 5vw, 72px);
-  --measure: 1240px;
-  /* A screen's height, which home/main.js sets from the window as soon as the page runs, since a
-     phone's browser gives 100svh too short just after a reload and then corrects it while the
-     page is open, which would move the rooms and stretch the studio's picture. */
-  --screen-h: 100svh;
-  /* The first screen fills the screen, like every room under it. */
-  --hero: var(--screen-h);
-  --lift: 0 1px 2px rgb(8 18 24 / 0.55), 0 0 18px rgb(8 18 24 / 0.35);
-  /* How far the gold the wall lays round a frame reaches past its picture: 10 mm of wall, at
-     1.11 mm a pixel (home/wall.js). */
-  --gold: 9px;
-  /* A chosen picture or button glows in a ring of gold. */
-  --chosen: 0 0 12px rgb(217 182 116 / 0.4);
-  /* The bar floats this far below the top of the screen; home/nav.js sets its height. */
-  --bar-top: clamp(10px, 1.6vw, 22px);
-  font: 400 18px / 1.6 var(--serif);
-  color: var(--light);
-  background: var(--ground);
-  font-kerning: normal;
-  -webkit-font-smoothing: antialiased;
-  -webkit-text-size-adjust: 100%;
+  --wall: #c5cfce; --ink: #0e1c26; --ink-soft: #35474f;
+  --night: #0b1824; --heron: #f0efe4; --heron-soft: #b9c6c9; --moon: #ecc983; --beak: #8f4514;
+  --rule-night: rgb(240 239 228 / 0.3);
+  --display: Marcellus, "Palatino Linotype", Palatino, serif;
+  --gutter: clamp(20px, 4.4vw, 72px);
+  --bar: 60px;
+  /* A picture hung on the wall, lit from the upper left like everything in it. */
+  --hung: 1px 2px 2px rgb(14 28 38 / 0.4), 12px 20px 30px -10px rgb(14 28 38 / 0.55);
+  font: 400 20px / 1.45 "Alegreya Sans", "Gill Sans", Calibri, sans-serif;
+  color: var(--ink); background: var(--wall);
+  -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased;
 }
-
 * { box-sizing: border-box; }
-/* The page settles on one room at a time; on a screen too short for a room, only near one. */
-html { scroll-snap-type: y mandatory; }
-@media (max-height: 540px) { html { scroll-snap-type: y proximity; } }
+html { scroll-padding-top: var(--bar); }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-body { position: relative; display: flow-root; margin: 0; background: var(--ground); overflow-x: clip; }
-a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-button { font: inherit; color: inherit; cursor: pointer; }
-:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-code { font: 400 0.86em / 1 var(--mono); }
+body { margin: 0; }
+h1, h2, h3 { margin: 0; font: 400 1em / 1.08 var(--display); text-wrap: balance; }
+h2 { font-size: clamp(36px, 4.6vw, 68px); }
+p { margin: 0; text-wrap: pretty; }
+ol, ul { margin: 0; padding: 0; list-style: none; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+button, input { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+img, video, canvas { display: block; }
 [hidden] { display: none !important; }
-/* Words kept for screen readers and search where the page shows them in stone. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 9; padding: 8px 14px; background: var(--ink); color: var(--heron); }
+.skip:focus { top: 10px; }
 
-/* The wall. Its canvas spans the viewport and a margin above and below it, and moves with
-   the page between frames, so the stones never slide against the words set in them. */
-.wall { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
-.wall canvas { position: absolute; top: 0; left: 0; width: 100%; display: block; will-change: transform; visibility: hidden; }
-.wall[data-state="live"] canvas { visibility: visible; }
-/* The still of the name over the night is never cropped at the sides, so every letter shows
-   at any width. */
-.wall[data-state="still"] { background: url("media/hero-end.webp") center top / min(100%, var(--hero) * 1.7778) auto no-repeat, var(--ground); }
-main { position: relative; }
+.button { display: inline-flex; align-items: baseline; gap: 10px; padding: 11px 20px 12px; border-radius: 3px; background: var(--ink); color: var(--heron); font-weight: 700; text-decoration: none; cursor: pointer; }
+.button:hover { background: #1f3645; }
+.button span { font-weight: 400; opacity: 0.75; }
+.button:disabled { opacity: 0.45; cursor: default; }
+input[type="range"] { accent-color: currentColor; margin: 0; cursor: pointer; }
 
-/* A slab: words set on black glass in a thin gold rim, like the bar. home/slabs.js cuts and
-   lights it as a picture of its own and draws its stones in a canvas behind the words; until
-   then, and without WebGL2, the glass and the rim are plain colours. */
-.slab {
-  --rim-width: 2.6px; --glass-stone: 6px;
-  position: relative; margin: 0; padding: 26px 28px; border-radius: 14px; color: var(--marble);
-  background: var(--glass); box-shadow: inset 0 0 0 var(--rim-width) var(--rim), 0 22px 44px -26px rgb(0 0 0 / 0.8);
+/* The media as a row of words, the chosen one underlined as if by a stroke. */
+.switch { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+.switch button { position: relative; padding: 7px 0 9px; opacity: 0.8; }
+.switch button::after { content: ""; position: absolute; inset: auto 0 3px; height: 3px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform 0.35s cubic-bezier(0.3, 0, 0.1, 1); }
+.switch button:hover, .switch button[aria-checked="true"] { opacity: 1; }
+.switch button[aria-checked="true"]::after { transform: none; }
+
+/* The bar: words over the first picture, and a strip of the wall once past it. */
+.bar { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; align-items: center; gap: 28px; height: var(--bar); padding-inline: var(--gutter); color: var(--heron); font-size: 18px; transition: background 0.3s, color 0.3s, opacity 0.3s; }
+.bar::before { content: ""; position: absolute; inset: 0 0 -40px; z-index: -1; background: linear-gradient(rgb(7 16 24 / 0.6), transparent); pointer-events: none; transition: opacity 0.3s; }
+.bar.on-wall { background: var(--wall); color: var(--ink); }
+.bar.away { opacity: 0; visibility: hidden; }
+.bar.on-stage { background: #2f2a27; }
+.bar.on-night { background: var(--night); }
+.bar:is(.on-wall, .on-stage, .on-night)::before { opacity: 0; }
+.bar a { text-decoration: none; }
+.bar nav { display: flex; gap: 26px; margin-left: auto; }
+.bar nav a { padding-block: 6px; border-bottom: 2px solid transparent; }
+.bar nav a:hover, .bar nav a[aria-current] { border-color: currentColor; }
+.mark { font: 400 25px / 1 var(--display); }
+.mark b { font-weight: 400; color: var(--moon); }
+.on-wall .mark b { color: var(--beak); }
+.get { font-weight: 700; }
+
+/* A live picture: a still until its pieces are cut, then the canvas over it. */
+.live { position: absolute; inset: 0; overflow: hidden; background: var(--night); }
+.live img, .live canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.live img, .live canvas { opacity: 0; transition: opacity 0.6s; }
+.live canvas.ready, .live img.on, .still .lit img { opacity: 1; }
+
+.hero { position: relative; height: 100svh; min-height: 520px; color: var(--heron); }
+.hero .lit { display: none; }
+.hero.still .lit { display: contents; }
+.inlaid a { position: absolute; }
+.inlaid a::before { content: ""; position: absolute; inset: -14px -16px; }
+.inlaid a:focus-visible { color: var(--heron); outline-offset: 10px; }
+
+.wall { padding: clamp(72px, 11vw, 160px) var(--gutter); }
+.opening { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 36px clamp(40px, 7vw, 120px); align-items: end; }
+.lead { font: 400 clamp(28px, 3.5vw, 54px) / 1.18 var(--display); }
+.aside { display: grid; gap: 26px; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; }
+.heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 48px; margin-bottom: clamp(28px, 3.6vw, 52px); }
+.heading p { max-width: 30em; color: var(--ink-soft); }
+
+/* Close by: the picture stays while the page scrolls past it, a screen and more a medium. */
+.close { height: 720vh; color: var(--heron); background: var(--night); }
+.pin { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.pin::after { content: ""; position: absolute; inset: 0; background: linear-gradient(75deg, rgb(7 16 24 / 0.86) 8%, rgb(7 16 24 / 0.5) 30%, transparent 52%); pointer-events: none; }
+.steps li { position: absolute; left: var(--gutter); bottom: clamp(36px, 9vh, 96px); z-index: 1; width: min(25em, 100% - 2 * var(--gutter)); opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0s 0.35s; }
+.steps li.on { opacity: 1; visibility: visible; transition: opacity 0.35s; }
+.steps h3 { margin-bottom: 14px; font-size: clamp(60px, 9vw, 148px); line-height: 0.95; }
+.rail { position: absolute; right: var(--gutter); top: 50%; z-index: 1; display: grid; justify-items: end; transform: translateY(-50%); padding: 12px 18px; border-radius: 3px; background: rgb(7 16 24 / 0.6); }
+.rail a { padding: 5px 0; text-decoration: none; }
+.rail a:hover { text-decoration: underline; }
+.rail a[aria-current] { color: var(--moon); }
+
+/* The theatre stands in a dim room of its own. */
+.theatre { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: max(100svh, 560px); padding-top: var(--bar); color: var(--heron); background: #2f2a27; }
+.theatre .live { position: relative; inset: auto; background: #2f2a27; touch-action: pan-y; cursor: ew-resize; }
+.theatre-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 18px 44px; align-items: end; padding: 24px var(--gutter) 30px; }
+.theatre-foot h2 { margin-bottom: 8px; font-size: clamp(32px, 3.6vw, 54px); }
+.theatre-foot p { max-width: 34em; color: #d5cfc6; }
+.theatre .button { background: var(--heron); color: var(--ink); }
+.theatre .button:hover { background: #fff; }
+.walk { display: grid; gap: 6px; }
+.walk input { width: 210px; accent-color: var(--moon); }
+
+/* A film or a work opened whole. */
+.cinema { width: min(94vw, 1280px); max-width: none; max-height: 96svh; padding: 0; border: 0; background: none; color: var(--heron); overflow: auto; }
+.cinema::backdrop { background: rgb(6 12 18 / 0.93); }
+.cinema video, .cinema img { width: auto; max-width: 100%; height: auto; max-height: 78svh; margin-inline: auto; }
+.cinema > p { margin-top: 14px; }
+.shut { position: fixed; top: 16px; right: 20px; padding: 8px 16px; border: 1px solid var(--rule-night); border-radius: 3px; background: var(--night); color: var(--heron); }
+.shut:hover { border-color: var(--heron); }
+.viewer-caption { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: baseline; margin-top: 16px; }
+.viewer-caption h3 { font-size: 30px; }
+.viewer-meta { color: var(--heron-soft); }
+.viewer-text { flex-basis: 100%; }
+
+.studio { padding-block: clamp(56px, 6vw, 92px) clamp(56px, 7vw, 100px); }
+.atelier { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 32px clamp(28px, 3.4vw, 56px); align-items: start; }
+.atelier .frame { position: relative; aspect-ratio: 4 / 3; max-height: calc(100svh - var(--bar) - 60px); width: 100%; background: #13212a; box-shadow: var(--hung); }
+.atelier canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.atelier .over { outline: 4px solid var(--beak); outline-offset: 4px; }
+.atelier-note { position: absolute; left: 16px; bottom: 14px; padding: 6px 12px; border-radius: 3px; background: rgb(7 16 24 / 0.8); color: var(--heron); font-size: 17px; pointer-events: none; }
+.tools { display: grid; gap: 24px; }
+.tools legend { padding: 0; margin-bottom: 6px; font: 400 23px / 1.2 var(--display); }
+.picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-block: 4px 14px; }
+.pick img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
+.pick[aria-pressed="true"] { outline: 3px solid var(--beak); outline-offset: 3px; }
+.file { position: relative; }
+.file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.file:focus-within { outline: 2px solid var(--ink); outline-offset: 4px; }
+.tools .switch { gap: 0 18px; }
+#atelier-media { display: grid; grid-template-columns: repeat(3, max-content); justify-items: start; gap: 0 30px; }
+.tools .switch button::after { background: var(--beak); }
+.switch.small { font-size: 18px; }
+.slides { display: grid; gap: 8px; }
+.slides label { display: grid; grid-template-columns: 7em 1fr; align-items: center; }
+.slides input { width: 100%; min-width: 0; accent-color: var(--beak); }
+.save { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.save p { font-size: 17px; color: var(--ink-soft); }
+
+.method { padding-top: clamp(40px, 5vw, 72px); }
+.stages { position: relative; aspect-ratio: 16 / 9; width: min(100%, 125svh); margin-inline: auto; box-shadow: var(--hung); touch-action: pan-y; cursor: ew-resize; overflow: clip; }
+.stages img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wipe { display: block; width: 100%; margin-block: 30px 10px; accent-color: var(--beak); }
+.stage-words { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px clamp(20px, 3vw, 48px); }
+.stage-words button { padding-block: 4px 6px; font: 400 clamp(26px, 2.4vw, 36px) / 1.2 var(--display); }
+.stage-words li { color: var(--ink-soft); }
+.stage-words li.on { color: var(--ink); }
+.stage-words li.on button { box-shadow: inset 0 -3px var(--beak); }
+
+/* The hang: twelve columns, films wide and stills square. */
+.gallery { padding-top: clamp(40px, 5vw, 72px); }
+.hang { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(32px, 4vw, 64px) clamp(20px, 2.6vw, 44px); align-items: start; }
+.work { margin: 0; }
+.work .frame { display: block; width: 100%; box-shadow: var(--hung); cursor: zoom-in; }
+.work img, .work video { width: 100%; height: auto; }
+.arrakis { grid-column: 1 / -1; }
+.leaf { grid-column: 1 / span 3; } .crescent { grid-column: 4 / span 3; } .lantern { grid-column: 7 / span 6; }
+.road { grid-column: 1 / span 6; } .morning { grid-column: 7 / span 6; }
+.plaque { margin-top: 18px; }
+.plaque h3 { font-size: 27px; }
+.plaque p { margin-top: 3px; color: var(--ink-soft); }
+
+.skill { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px clamp(36px, 6vw, 100px); padding: clamp(72px, 9vw, 130px) var(--gutter) 40px; background: var(--night); color: var(--heron); }
+.skill-words { display: grid; gap: 24px; align-content: start; }
+.skill code { font: 400 0.8em / 1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.prompts { display: grid; gap: 14px; font: 400 25px / 1.28 var(--display); color: var(--moon); }
+.code { align-self: start; min-width: 0; border: 1px solid var(--rule-night); border-radius: 4px; }
+.ways { display: flex; gap: 24px; padding: 8px 20px 0; border-bottom: 1px solid var(--rule-night); }
+.ways button { padding: 8px 0 10px; color: var(--heron-soft); }
+.ways button[aria-selected="true"] { color: var(--heron); box-shadow: inset 0 -3px var(--moon); }
+.copy { margin-left: auto; }
+.copy:hover, .ways button:hover { color: var(--heron); }
+.code pre { margin: 0; padding: 20px; overflow-x: auto; font-size: 18px; line-height: 1.7; }
+.skill footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 40px; margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--rule-night); font-size: 17px; color: var(--heron-soft); }
+.skill footer a { margin-right: 20px; }
+
+@media (max-width: 1000px) {
+  .bar nav { display: none; }
+  .get { margin-left: auto; }
+  .opening, .skill { grid-template-columns: minmax(0, 1fr); }
+  .atelier { grid-template-columns: minmax(0, 1fr); }
+  .atelier .frame { max-height: 70svh; }
+  .theatre-foot { grid-template-columns: minmax(0, 1fr) auto; }
+  .theatre-foot > div { grid-column: 1 / -1; }
 }
-.slab[data-state="laid"] { background: none; box-shadow: 0 22px 44px -26px rgb(0 0 0 / 0.8); }
-.slab > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
-.slab-stones { opacity: 0; transition: opacity 0.6s ease; }
-.slab[data-state="laid"] > .slab-stones { opacity: 1; }
-.slab > :not(canvas) { position: relative; min-width: 0; }
-.slab p { margin: 0; text-wrap: pretty; }
-.slab a { color: var(--marble); text-decoration-color: rgb(217 182 116 / 0.6); }
-.slab a:hover { color: var(--gilt); }
-.slab code { color: var(--marble); }
-
-/* Stone type: a line of words set in stones on the slab, five by seven cells a letter, each
-   cell --cell pixels; lines are parted by | in data-type. home/slabs.js sizes it to its stones.
-   The words stay here for screen readers and search, and show only until the stones do. */
-.type {
-  --cell: 3px;
-  display: block; margin: 0; overflow: hidden; color: var(--marble);
-  font: 600 calc(var(--cell) * 5.4) / calc(var(--cell) * 7) var(--sans); letter-spacing: 0.06em; text-transform: uppercase;
+@media (max-width: 640px) {
+  :root { font-size: 19px; --bar: 54px; }
+  .close { height: 620vh; }
+  .pin::after { background: linear-gradient(transparent 38%, rgb(7 16 24 / 0.88) 74%); }
+  .steps li { bottom: 40px; }
+  .steps h3 { margin-bottom: 8px; font-size: 64px; }
+  .rail { display: none; }
+  .theatre { height: auto; }
+  .theatre .live { height: 62svh; }
+  .theatre-foot { grid-template-columns: minmax(0, 1fr); }
+  .walk input { width: 100%; }
+  .theatre-foot .button { justify-self: start; }
+  .atelier .frame { aspect-ratio: 1; }
+  .stages { aspect-ratio: 1; }
+  .stages img { object-position: 45% 50%; }
+  .stage-words { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .arrakis, .lantern, .road, .morning { grid-column: 1 / -1; }
+  .leaf { grid-column: 1 / span 6; } .crescent { grid-column: 7 / span 6; }
+  .code pre { font-size: 15px; }
 }
-.type[data-tone="gold"] { color: var(--gilt); }
-.slab[data-state="laid"] .type { color: transparent; }
-
-/* A button set in stone: its words in stone type in a recess with a gold rim. */
-.stone-button {
-  display: inline-grid; place-items: center; padding: 9px 13px; border: 0; border-radius: 7px;
-  background: var(--well); box-shadow: inset 0 0 0 1.6px var(--rim); color: var(--marble); text-decoration: none; cursor: pointer;
-}
-.slab[data-state="laid"] .stone-button { background: none; box-shadow: none; }
-.stone-button .type { --cell: 2.6px; }
-.stone-button:focus-visible { outline: 1px solid rgb(217 182 116 / 0.8); outline-offset: 3px; }
-/* A chosen one glows: its rim is lit gold all the way round, as a chosen picture's is. */
-.stone-button[aria-checked="true"], .stone-button[aria-selected="true"], .stone-button[aria-pressed="true"],
-.slab[data-state="laid"] .stone-button[aria-checked="true"], .slab[data-state="laid"] .stone-button[aria-selected="true"], .slab[data-state="laid"] .stone-button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--gilt), var(--chosen);
-}
-
-/* A frame: a picture or film set into the wall, which lays a gold frame round it. */
-.frame { display: block; margin: 0; padding: 0; border: 0; background: #0e1d24; }
-.frame img, .frame video, .frame canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
-
-/* The bar: a slab of stone set apart from the top edge, naming the sections. Its canvas is
-   cut to the slab's rounded corners, and a link over each name carries its words. Without
-   WebGL2 the words show on a plain dark bar instead. */
-.bar {
-  position: fixed; top: var(--bar-top); left: 50%; z-index: 3; width: var(--bar-w); height: var(--bar-h);
-  transform: translateX(-50%); border-radius: var(--bar-radius); visibility: hidden;
-}
-.bar[data-state="live"] { visibility: visible; }
-.bar canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; }
-/* The bar's stones stay still under the pointer, so it is plain which name it is on: the lamp
-   the pointer holds over the bar lights it, and a keyboard's focus as well. */
-.bar a { position: absolute; border-radius: 6px; }
-.bar a:focus-visible { outline: 1px solid rgb(217 182 116 / 0.7); outline-offset: -4px; }
-.bar[data-state="still"] {
-  visibility: visible; width: auto; height: auto; display: flex; gap: 4px 22px; flex-wrap: wrap; justify-content: center; padding: 10px 22px;
-  border: 1px solid rgb(201 157 92 / 0.6); background: #10222a; border-radius: 12px; font: 500 13px / 1.4 var(--sans); letter-spacing: 0.08em; text-transform: uppercase;
-}
-.bar[data-state="still"] a { position: static; text-decoration: none; color: var(--light-muted); }
-.bar[data-state="still"] a[aria-current] { color: var(--gilt); }
-.bar[data-state="still"] .unseen { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-
-/* The page's own controls: the scenes' pause, and sound, which is off until asked for, so
-   the stones are heard only after it is pressed. */
-.controls { position: fixed; right: clamp(14px, 2vw, 28px); bottom: clamp(14px, 2vw, 28px); z-index: 2; display: flex; gap: 10px; }
-.sound, .control {
-  display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border: 1px solid rgb(239 235 225 / 0.28); border-radius: 20px;
-  background: rgb(9 22 30 / 0.55); color: var(--light-muted); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  font: 500 13px / 1 var(--sans);
-}
-.sound { padding: 0 14px 0 11px; }
-.control { width: 40px; padding: 0; }
-.sound:hover, .sound[aria-pressed="true"], .control:hover { color: var(--light); border-color: rgb(239 235 225 / 0.55); }
-.sound svg, .control svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.control .play { fill: currentColor; stroke: none; }
-.control[data-state="playing"] .play, .control[data-state="paused"] .pause { display: none; }
-.sound .speaker { fill: currentColor; stroke: none; }
-.sound .waves, .sound[aria-pressed="false"] .waves { display: none; }
-.sound[aria-pressed="true"] .waves { display: inline; }
-.sound[aria-pressed="true"] .mute { display: none; }
-
-/* The first screen is the name set in stone, a whole screen high, with only the bar over it
-   and no words of the page's own type. */
-.hero { position: relative; scroll-snap-align: start; scroll-snap-stop: always; }
-.hero-art { height: var(--hero); }
-/* What only a phone shows: the note on the first screen, the method's upright bands, and the
-   tags naming the stages and the materials. */
-.hint, .upright, .tag { display: none; }
-/* On a screen much taller than it is wide, the name is set in two lines. */
-@media (max-aspect-ratio: 4/5) {
-  .wall[data-state="still"] { background: url("media/hero-tall.webp") center top / 100% auto no-repeat, var(--ground); }
-}
-
-/* The wide wall, where the page has room for it: its screens stand side by side, each a
-   screen wide and high, along one wall, and the page scrolls sideways along them, by the
-   wheel, a trackpad, the keys, or a finger. */
-html.wide { overflow-x: auto; overflow-y: hidden; overscroll-behavior: none; scroll-snap-type: none; }
-html.wide body { display: flex; width: max-content; height: var(--screen-h); overflow: visible; }
-html.wide main { display: contents; }
-html.wide .hero, html.wide .room { position: relative; flex: none; width: 100vw; height: var(--screen-h); min-height: 0; margin: 0; scroll-snap-align: none; }
-html.wide .room { padding-inline: max(var(--gutter), (100vw - var(--measure)) / 2); }
-html.wide .wall { bottom: auto; height: var(--screen-h); }
-html.wide .wall canvas { height: 100%; }
-
-/* Rooms: under the first screen, each part of the page is a room a screen high, which the
-   page settles on, with its words clear of the bar above and the controls below. A room's
-   pages are of a piece with it, except on a phone. --content is how wide a room's content may
-   be, --room-h how high, and --side how wide what it shows beside a slab naming it may be. */
-.room {
-  --content: min(100vw - 2 * var(--gutter), var(--measure));
-  --room-h: calc(var(--screen-h) - var(--bar-top) - var(--bar-h, 45px) - clamp(16px, 4vh, 44px) - clamp(76px, 11vh, 104px));
-  --side: calc((var(--content) - 11 * 24px) / 12 * 8 + 7 * 24px);
-  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; row-gap: clamp(16px, 2.6vh, 28px); align-content: center; align-items: start;
-  width: var(--content); min-height: var(--screen-h); margin-inline: auto;
-  padding-block: calc(var(--bar-top) + var(--bar-h, 45px) + clamp(16px, 4vh, 44px)) clamp(76px, 11vh, 104px);
-  scroll-snap-align: start; scroll-snap-stop: always;
-}
-.page { display: contents; }
-.room > *, .page > * { grid-column: 1 / -1; min-width: 0; }
-/* The old names of two rooms, kept so links to them still arrive, take no room of their own. */
-.room > span:empty { position: absolute; }
-h2, h3 { margin: 0; font-weight: 400; }
-
-.head { grid-column: 1 / span 4; grid-row: 1 / span 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
-.head .type { --cell: 6px; }
-.head p { font-size: 16px; line-height: 1.6; color: var(--marble-muted); }
-.method .polyptych, .method .predella, .materials .board { grid-column: 1 / -1; justify-self: center; }
-/* Method, materials, and the gallery need no slab naming them: what they show says it, across
-   the room and in its middle. */
-.method, .materials { --side: var(--content); }
-
-/* What the page is, on one slab, with a note on the wall under it that keeps room for two
-   lines, so the layout the wall was cut around never moves when its words change. */
-.intro { justify-items: center; }
-.lede { width: min(100%, 760px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 30px 34px; }
-.lede > p:first-child { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.58; }
-.lede .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.lede .actions .type { --cell: 2.6px; }
-.lede .source { font: 400 15px / 1.5 var(--sans); color: var(--marble-muted); }
-.wall-note {
-  width: min(100%, 680px); min-height: 3em; margin: 0; text-align: center; text-shadow: var(--lift);
-  font: 400 14px / 1.5 var(--sans); color: var(--light-muted); text-wrap: balance;
-}
-.work-title { font: italic 400 16px / 1.5 var(--serif); color: var(--light); margin-right: 6px; }
-
-/* Method: one picture in four bands, a stage each, in one gold frame; the last band is the
-   wall's own stones. Each band is as wide as its share of the picture, and all are as high
-   as the picture is for their width, so no band is cropped. A slab under it names them,
-   each name under its band. */
-.method { --mullion: 8px; --bands: min(var(--side) - 3 * var(--mullion), (var(--room-h) - 150px) * 16 / 9); }
-.polyptych {
-  display: grid; grid-template-columns: 430fr 370fr 310fr 490fr; column-gap: var(--mullion); margin: 0;
-  width: calc(var(--bands) + 3 * var(--mullion)); height: calc(var(--bands) * 9 / 16);
-}
-.band { display: block; width: 100%; height: 100%; object-fit: cover; background: #0e1d24; }
-.band[data-wall="live"] { background: none; }
-.predella { display: grid; margin: 0; padding: 16px 0; list-style: none; }
-.predella li { padding-inline: 16px; }
-/* The slab reaches out as far as the frame's gold, and its names keep under their bands. */
-.method .predella { grid-template-columns: 430fr 370fr 310fr 490fr; column-gap: var(--mullion); width: calc(var(--bands) + 3 * var(--mullion) + 2 * var(--gold)); padding-inline: var(--gold); }
-.predella h3 { display: flex; gap: 15px; align-items: center; margin-bottom: 8px; }
-.predella .type { --cell: 3px; }
-.predella p { font: 400 13.5px / 1.45 var(--sans); color: var(--marble-muted); }
-
-/* Materials: two rows of four samples set in the wall, each the same motif in one material,
-   with a slab under each row naming them, each name under its sample. */
-.materials { --sample: min((var(--side) - 3 * 20px) / 4, (var(--room-h) - 250px) / 2); }
-.board { display: grid; gap: 12px; width: calc(4 * var(--sample) + 3 * 20px); }
-.samples { display: grid; grid-template-columns: repeat(4, var(--sample)); gap: 20px; margin: 0; padding: 0; list-style: none; }
-.sample { width: var(--sample); height: var(--sample); }
-.names { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 20px; padding-block: 14px; }
-.names li { padding-inline: 10px; text-align: center; }
-.names h3 { margin: 0 auto 6px; }
-.names .type { --cell: 2.6px; }
-.names p { font-size: 12.5px; }
-
-/* Gallery: every work hung at once in two rows, the three films over a picture, a film, and a
-   picture, each in a gold frame with a slab under it for its plaque. Each row's frames stand as
-   high as each other, both rows reach the same width, and each is symmetric about the middle,
-   so the hang's outer edges are straight; a work whose shape differs a little from its frame's
-   is cropped to it. The five columns are where the frames of either row meet: the films are
-   16:9 and the pictures square. --gw is as wide as the hang can be and still fit the room's
-   height. */
-.gallery {
-  /* The gold round each frame reaches --gold past its picture, so frames stand 14 pixels apart
-     and a plaque 10 pixels under its frame's gold. */
-  --gap: calc(2 * var(--gold) + 14px); --row: calc(var(--gold) + 10px); --plaque: 86px;
-  --gw: min(var(--content), (var(--room-h) - 2 * var(--plaque) - 3 * var(--row) - 16px) / 0.4523 + 4 * var(--gap));
-  width: var(--gw);
-  grid-template-columns: minmax(0, 1.412fr) minmax(0, 0.366fr) minmax(0, 1.778fr) minmax(0, 0.366fr) minmax(0, 1.412fr);
-  grid-template-rows: calc((var(--gw) - 4 * var(--gap)) / 5.333) auto calc((var(--gw) - 4 * var(--gap)) * 1.412 / 5.333) auto;
-  column-gap: var(--gap); row-gap: var(--row);
-}
-html.wide .gallery { padding-inline: max(var(--gutter), (100vw - var(--gw)) / 2); }
-.gallery .salon { display: contents; }
-.work { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: var(--row); min-width: 0; margin: 0; }
-.work.lantern { grid-column: 1 / span 2; grid-row: 1 / span 2; }
-.work.arrakis { grid-column: 3; grid-row: 1 / span 2; }
-.work.road { grid-column: 4 / span 2; grid-row: 1 / span 2; }
-.work.lantern, .work.arrakis, .work.road { margin-bottom: 16px; }
-.work.leaf { grid-column: 1; grid-row: 3 / span 2; }
-.work.morning { grid-column: 2 / span 3; grid-row: 3 / span 2; }
-.work.crescent { grid-column: 5; grid-row: 3 / span 2; }
-.work .frame { width: 100%; height: 100%; cursor: zoom-in; }
-/* A plaque reaches out as far as its frame's gold on either side. */
-.plaque { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; margin-inline: calc(-1 * var(--gold)); padding: 11px 15px; border-radius: 9px; }
-.plaque .type { --cell: 2.4px; }
-.plaque p { font: 400 12.5px / 1.45 var(--sans); color: var(--marble-muted); }
-
-/* A work opened whole: the film or picture as large as the screen allows, over a dark ground,
-   with its caption. */
-.viewer { width: min(96vw, 1400px); max-height: 94svh; padding: 0; border: 0; background: none; color: var(--marble); overflow: visible; }
-.viewer::backdrop { background: rgb(4 8 10 / 0.88); }
-.viewer[open] { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: end; }
-/* The frame hugs the work, whatever its shape. */
-.viewer-work { display: grid; justify-items: end; }
-.viewer-work img, .viewer-work video { display: block; width: auto; height: auto; max-width: 100%; max-height: 86svh; background: #0e1d24; box-shadow: 0 0 0 5px var(--rim); }
-.viewer-caption { display: grid; gap: 10px; padding-bottom: 6px; }
-.viewer-caption h3 { font: italic 400 24px / 1.25 var(--serif); }
-.viewer-meta { margin: 0; font: 400 13.5px / 1.5 var(--sans); color: var(--marble-muted); }
-.viewer-text p { margin: 0; font: 400 15px / 1.55 var(--serif); }
-.viewer-text a { color: var(--gilt); }
-.viewer-close {
-  position: absolute; top: -10px; right: 0; transform: translateY(-100%); padding: 7px 13px; border: 1px solid rgb(217 182 116 / 0.5); border-radius: 16px;
-  background: rgb(9 22 30 / 0.7); font: 500 13px / 1 var(--sans); color: var(--marble);
-}
-.viewer-close:hover { border-color: var(--gilt); color: var(--gilt); }
-
-/* Studio: the whole studio right here, its frame in the wall as large as the room allows, with
-   every tool in three short rows on a slab under it, as wide as the frame: what to lay and its
-   material; the stone size, the light, and a closer look; then moving, saving, and the status. The slab keeps one layout
-   whatever is laid, so the wall cut round it never moves: tools an image needs and a project
-   does not are dimmed, and the film's transport shares the status at the end of the second row. */
-.atelier { grid-column: 1 / -1; justify-self: center; display: grid; gap: calc(var(--gold) + 14px); width: min(100%, (var(--room-h) - 190px) * 16 / 9); margin: 0; }
-/* The frame's gold reaches out as far as the slab under it, on either side. */
-.atelier .frame { position: relative; width: calc(100% - 2 * var(--gold)); justify-self: center; aspect-ratio: 16 / 9; }
-.atelier .frame canvas { position: absolute; inset: 0; }
-.atelier .frame canvas:focus-visible { outline: 1px solid rgb(217 182 116 / 0.8); outline-offset: 4px; }
-.atelier .frame.over { box-shadow: 0 0 0 3px var(--gilt); }
-.atelier-note {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 14px;
-  background: rgb(6 9 12 / 0.72); font: 400 13px / 1.4 var(--sans); color: var(--marble); white-space: nowrap; pointer-events: none;
-}
-.tools { display: grid; gap: 10px; padding: 14px 16px; }
-.tool-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.tool-row > .choice:last-child, .tool-row > .status { margin-left: auto; }
-.tools .stone-button { padding: 7px 10px; }
-.tools .stone-button .type { --cell: 2.3px; }
-.tools .picks { display: flex; gap: 6px; align-items: center; }
-.tools .choice { gap: 6px; }
-.choice, .ways { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.pick { width: 48px; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: #0e1d24; opacity: 0.55; cursor: pointer; }
-.pick img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.pick:hover { opacity: 1; box-shadow: 0 0 0 1.5px var(--gilt); }
-.pick[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--gilt), var(--chosen); }
-.slide { display: flex; align-items: center; gap: 10px; }
-.slide .type { --cell: 2.2px; }
-.slide input, .transport input { width: 120px; margin: 0; accent-color: var(--gilt); }
-.status { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; height: 30px; }
-.atelier-title { margin: 0; font: 400 13px / 1.4 var(--sans); color: var(--marble-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A slab's words wrap prettily, but the status keeps to one line, cut short if it must. */
-.slab .atelier-title { text-wrap: nowrap; }
-.transport { display: flex; align-items: center; gap: 10px; }
-.transport[hidden] { display: none; }
-.transport input { width: 150px; }
-.transport output { font: 400 12.5px / 1 var(--mono); color: var(--marble-muted); }
-.play { width: 26px; height: 26px; padding: 0; border: 1px solid rgb(217 182 116 / 0.55); border-radius: 50%; background: none; color: var(--gilt); font: 11px / 1 var(--sans); cursor: pointer; }
-/* A tool that does not apply to what is laid is dimmed under a veil of dark glass. */
-.stone-button { position: relative; }
-.stone-button:disabled { cursor: default; }
-.stone-button:disabled::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(6 9 12 / 0.6); }
-.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.file:focus-within { outline: 1px solid rgb(217 182 116 / 0.8); outline-offset: 3px; }
-.agent { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; padding: 26px 28px; }
-.agent > .type { --cell: 4px; }
-.agent > p { font-size: 15.5px; line-height: 1.55; color: var(--marble-muted); }
-.ways { display: flex; gap: 8px; }
-/* The copy button sits on its own row so it never covers a long first line. The ways to run it
-   share the row under it, the one not chosen held in its place unseen, so the box is as tall as
-   the longer and keeps its size as the tabs change: the well laid round it, and on a phone the
-   whole wall, are never cut again for a tab. */
-.code { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 9px; background: var(--well); box-shadow: inset 0 0 0 1.6px var(--rim); }
-.slab[data-state="laid"] .code { background: none; box-shadow: none; }
-.code pre { grid-area: 2 / 1; margin: 0; padding: 2px 18px 18px; overflow-x: auto; font: 400 12.5px / 1.75 var(--mono); color: var(--marble); }
-.code pre[hidden] { display: block !important; visibility: hidden; }
-.code pre code { font: inherit; }
-.copy {
-  grid-area: 1 / 1; justify-self: end; margin: 8px 8px 0 0; padding: 5px 9px; border: 1px solid rgb(217 182 116 / 0.45); border-radius: 12px;
-  background: none; font: 500 12px / 1 var(--sans); color: var(--marble-muted);
-}
-.copy:hover { color: var(--gilt); border-color: var(--gilt); }
-.ask { font: 400 14px / 1.5 var(--sans); color: var(--marble-muted); }
-.prompts { display: grid; gap: 8px; margin: -6px 0 0; padding: 0; list-style: none; font: italic 400 16px / 1.45 var(--serif); }
-
-/* The colophon closes the page in a room of its own. */
-/* The last room: the skill for a coding agent across the room, its words on the left and the
-   code on the right, and the colophon under it as a band of four columns. */
-.end { align-content: center; }
-@media (min-width: 721px) {
-  .end .agent {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 40px; align-items: start;
-    grid-template-areas: "title code" "text code" "ways code" "ask code" "prompts code";
-  }
-  .end .agent > .type { grid-area: title; }
-  .end .agent > p:not(.ask) { grid-area: text; }
-  .end .agent > .ways { grid-area: ways; }
-  .end .agent > .code { grid-area: code; align-self: center; }
-  .end .agent > .ask { grid-area: ask; }
-  .end .agent > .prompts { grid-area: prompts; }
-}
-.colophon {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 32px; padding: 30px 34px;
-  font: 400 14px / 1.6 var(--sans); color: var(--marble-muted);
-}
-.colophon-mark { display: grid; gap: 10px; align-content: start; }
-.colophon-mark .type { --cell: 3px; }
-.end .colophon { grid-column: 1 / -1; grid-row: 2; }
-
-@media (max-height: 820px) {
-  .head { gap: 12px; }
-  .head p, .agent > p { font-size: 14.5px; line-height: 1.5; }
-  .agent { gap: 12px; padding: 20px 22px; }
-  .agent > .type { --cell: 3.4px; }
-  .code pre { font-size: 11.5px; line-height: 1.6; }
-  .prompts { gap: 4px; font-size: 14.5px; }
-  .predella p { font-size: 12.5px; }
-}
-
-@media (max-width: 1080px) {
-  .head .type { --cell: 4.5px; }
-  .colophon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* On a phone the page is a column of rooms scrolled down freely, one long wall with no rooms
-   to stop at, and the bar sits in two rows at the foot of the screen. Its words are few: each
-   room shows its work with no more than a name, the first screen says the page is better on a
-   desktop, and the stones are not heard. Under the first screen, each room is as tall as its
-   work, a short way below the one above it, and a room's pages run on as one. */
-@media (max-width: 720px) {
-  :root { font-size: 17px; --gutter: 22px; --bar-foot: 12px; }
-  html { scroll-snap-type: none; }
-  .bar { top: auto; bottom: calc(var(--bar-foot) + env(safe-area-inset-bottom)); }
-  .controls, .intro { display: none; }
-  .hint {
-    display: block; position: absolute; inset-inline: 0; bottom: calc(var(--bar-foot) + var(--bar-h, 62px) + 24px); margin: 0;
-    text-align: center; font: italic 400 15px / 1.4 var(--serif); color: var(--light-muted); text-shadow: var(--lift);
-  }
-  .slab { padding: 18px 16px; }
-  /* --between parts works within a room, and rooms lie nearly three times as far apart. --room-h is a
-     screen from under its top to over the bar, for a room that must fit on one, as the studio
-     does. The last room clears the bar. */
-  .room {
-    --side: var(--content);
-    --between: 22px;
-    --pad-top: calc(20px + env(safe-area-inset-top));
-    --pad-foot: calc(var(--bar-foot) + var(--bar-h, 62px) + 20px);
-    --room-h: calc(var(--screen-h) - var(--pad-top) - var(--pad-foot));
-    grid-template-columns: minmax(0, 1fr); column-gap: 0; row-gap: var(--between); align-content: start;
-    min-height: 0; padding-block: 30px;
-  }
-  .room > *, .page > * { grid-column: 1 / -1; grid-row: auto; }
-  .page { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--between); align-items: start; }
-  .room.end { padding-bottom: var(--pad-foot); }
-  .head .type { --cell: 4px; }
-
-  /* The method on a phone: the vine scroll of examples/vine.js in four bands down the room, as
-     wide as it, each a stage of it, named on a small tag in its top left corner. The bands are
-     equal shares of the panel and keep their shape, so none is cropped. */
-  .method .polyptych, .method .predella { display: none; }
-  /* The first room under the name starts clear of the name's water, which runs on past the
-     first screen to a wavy shore up to 100 mm of wall below it (home/wall.js), where the wall
-     sets none of the page's own blocks: 100 mm is 100 / 880 of the page's width on a phone, and
-     a frame's gold reaches 9 pixels past its picture. */
-  .method { padding-top: calc(11.4vw + 20px); }
-  .upright { --mullion: 6px; display: grid; row-gap: var(--mullion); margin: 0; }
-  .upright .stage { position: relative; aspect-ratio: 450 / 240; }
-  .upright .tag { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 5px 8px; border-radius: 6px; }
-  .upright .tag .type { --cell: 2px; }
-
-  /* The materials: all eight samples two to a row, each named on a small tag under it. */
-  .materials { --sample: calc((var(--content) - 20px) / 2); }
-  .board { width: auto; justify-self: center; }
-  .samples { grid-template-columns: repeat(2, var(--sample)); gap: var(--between) 20px; }
-  .samples > li { display: grid; justify-items: center; gap: 10px; }
-  .names { display: none; }
-  .tag { display: block; margin: 0; padding: 7px 11px; border-radius: 7px; }
-  .tag .type { --cell: 2.2px; }
-
-  /* On a phone the works hang without their plaques, in one column as wide as the room: the
-     four films one under another, then the two pictures side by side. A work opened whole
-     still shows its caption. */
-  .gallery { width: var(--content); grid-template-rows: none; row-gap: var(--gap); }
-  .gallery .page.salon { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
-  .gallery .plaque, .studio-link { display: none; }
-  .work.morning { order: -1; }
-  .work { grid-row: auto; grid-template-rows: none; row-gap: 12px; margin-bottom: 0; }
-  .work.lantern, .work.arrakis, .work.road, .work.morning { grid-column: 1 / -1; grid-row: auto; margin-bottom: 0; }
-  .work.leaf, .work.crescent { grid-column: auto; grid-row: auto; }
-  .work.lantern .frame, .work.arrakis .frame, .work.road .frame, .work.morning .frame { height: auto; aspect-ratio: 16 / 9; }
-  .work.leaf .frame, .work.crescent .frame { height: auto; aspect-ratio: 1; }
-
-  /* The studio on a phone: a frame as wide as the room, less its gold, and as tall as 4 by 5,
-     so a photo taken upright fills it, but no taller than leaves room for its tools on one
-     screen, nor less tall than 5 by 4; and only the tools a phone needs: the paintings or an
-     image of one's own, the material, the stone size, and saving. */
-  .atelier { --fw: calc(var(--content) - 2 * var(--gold)); width: 100%; }
-  .atelier .frame { aspect-ratio: auto; height: min(var(--fw) * 1.25, max(var(--room-h) - 230px, var(--fw) * 0.8)); }
-  .tools .tool-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .tools .picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; align-items: center; }
-  .tools .pick { width: auto; }
-  .tools .pick[data-project], .tools .slide, #atelier-move { display: none; }
-  .tools .choice { display: flex; gap: 6px; }
-  .tools .choice > * { flex: 1 1 auto; }
-  .tools .tool-row:last-child { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .tool-row > .choice:last-child, .tool-row > .status { margin-left: 0; }
-  /* The status keeps to one line, cut short if it must, so the slab's height never changes
-     and the frame never slips from the gold the wall laid round it. */
-  .status { order: -1; justify-content: flex-start; height: 22px; }
-  .atelier-note { max-width: calc(100% - 24px); white-space: normal; text-align: center; }
-  .transport input { flex: 1; width: auto; }
-  .choice .type, .file .type { --cell: 2.2px; }
-  /* The skill's two tabs keep to one row, down to a screen 360 pixels wide. */
-  .ways { gap: 6px; }
-  .ways .stone-button { padding: 8px 7px; }
-  .ways .type { --cell: 2px; }
-
-  /* The last page: the skill, its commands wrapping rather than running off the slab, over the
-     colophon, with only their names, the commands, and the licence. */
-  .room.end:has(> .page) { display: grid; }
-  .end > .page { display: contents; }
-  .end .agent > p, .end .prompts, .colophon > p:nth-of-type(-n + 2) { display: none; }
-  .code pre { padding: 2px 14px 14px; font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .colophon { grid-template-columns: 1fr; gap: 12px; padding: 18px 16px; }
-  .viewer[open] { grid-template-columns: 1fr; }
-}
+@media (prefers-reduced-motion: reduce) { .live canvas, .live img, .steps li, .switch button::after, .bar { transition: none; } }

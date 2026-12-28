@@ -1,6 +1,6 @@
 ---
 name: mosaic
-description: Create physical mosaic artwork, image conversions, animated mosaic films, or interactive mosaic websites using the bundled mosAIc engine. Use for shaped tesserae, contour-following stonework, glass, marble, and gold; not generic pixelation or continuous video stylization.
+description: Create physical mosaic artwork, image conversions, animated mosaic films, or interactive mosaic websites using the bundled mosAIc engine, in stone or in paint, thread, sequins, torn paper, or points of light. Use for shaped tesserae, contour-following stonework, glass, marble, and gold, and for pictures made of separate strokes, stitches, or lights; not generic pixelation or continuous video stylization.
 license: MIT
 metadata:
   version: "0.1.0"
@@ -31,6 +31,9 @@ Read [image-and-web.md](references/image-and-web.md) for import options, the pag
 Image conversion is a bounded colour analysis followed by contour tessellation.
 It does not infer semantic objects or turn an arbitrary video into coherent animation.
 Treat material choice as an artistic decision; gold is opt-in.
+
+A picture need not be stone: `medium` in its config makes the same drawing in `paint`, `thread`, `sequin`, `paper`, or `light`.
+Read the media section of [scene-authoring.md](references/scene-authoring.md) before using one, and use stone unless the brief suggests another.
 
 For a film, compose the key pictures and their camera/light/stone transitions.
 Let the user's brief determine aspect, duration, pacing, and sound.

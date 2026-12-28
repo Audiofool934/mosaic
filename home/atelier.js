@@ -1,12 +1,12 @@
-// The studio set in the wall: the whole studio in a frame on the page, by the same engine as the
-// standalone one. It lays the studio's own artwork, its film, one of the page's paintings, or an
-// image of one's own, dropped on the frame or chosen, in glass, stone, or gold, its stones fine,
-// balanced, or bold; and it changes the light, looks closer, lets the stones move under the
-// pointer or holds them, plays and scrubs the film, and saves what is in the frame as a PNG.
+// The studio on the page, by the same engine as the standalone one. It makes one of the page's
+// paintings, or an image of one's own, dropped on the frame or chosen, in any of the six media;
+// each change flows there from the picture before it, piece by piece. The pieces can be fine,
+// medium, or bold, the light and the view move, and the picture is saved as a PNG.
 // An image never leaves the browser: it is read here, fitted to the frame, and cut in a worker.
-// The frame is first laid when it comes near the screen, and cut again when its size changes.
+// The frame is first filled when it comes near the screen, and cut again when its size changes.
 import { contextLost, createMosaic } from "../engine/runtime.js";
 import { whenLost } from "./context.js";
+import { MEDIA, NAMES, mediaSwitch, radios } from "./names.js";
 
 const MODULE = new URL("./image.js", import.meta.url).href;
 // The image's longest side when it is analysed, in pixels.
@@ -46,25 +46,21 @@ async function pixels(source, aspect, focus = 0.5) {
   }
 }
 
-const clock = (seconds) => {
-  const whole = Math.floor(Math.max(0, seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-};
+// When a new picture's pieces set off from the last one and when they are all down, and the
+// length of a picture's film.
+const SET_OFF = 0.1, DOWN = 2.1, LENGTH = 2.6;
 
-// coat: the colour of the bare bed, which shows under a stone the pointer lifts, as on the wall.
-export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} }) {
+export function createAtelier(figure, { reduceMotion }) {
   const $ = (selector) => figure.querySelector(selector);
   const frame = $(".frame"), note = $("#atelier-note"), title = $("#atelier-title");
   let canvas = frame.querySelector("canvas");
   const picks = [...figure.querySelectorAll(".pick")], file = $("#atelier-file");
-  const materials = [...figure.querySelectorAll("[data-material]")], sizes = [...figure.querySelectorAll("[data-size]")];
-  const light = $("#atelier-light"), zoom = $("#atelier-zoom"), move = $("#atelier-move"), save = $("#atelier-save");
-  const film = $("#atelier-film"), play = $("#atelier-play"), time = $("#atelier-time"), shown = $("#atelier-clock");
-  // What is laid: a project, by its address, or an image, by its address or as a file.
-  const chosen = picks.find((p) => p.getAttribute("aria-pressed") === "true");
-  const sourceOf = (pick) => pick.dataset.project ? { project: pick.dataset.project, film: "film" in pick.dataset } : { image: pick.dataset.image, focus: Number(pick.dataset.focus ?? 0.5) };
-  let source = sourceOf(chosen);
-  let material = "glass", size = 22, moving = !reduceMotion.matches, mosaic = null, token = 0, started = false, frameId = 0;
+  const stones = [...figure.querySelectorAll("[data-material]")], sizes = [...figure.querySelectorAll("[data-size]")];
+  const light = $("#atelier-light"), zoom = $("#atelier-zoom"), turn = $("#atelier-turn"), save = $("#atelier-save");
+  const sourceOf = (pick) => ({ image: pick.dataset.image, name: pick.querySelector("img").alt, focus: Number(pick.dataset.focus ?? 0.5) });
+  let source = sourceOf(picks.find((p) => p.getAttribute("aria-pressed") === "true"));
+  // `before` is the picture in the frame, as the worker was asked for it, for the next to flow from.
+  let medium = MEDIA[0], material = "glass", size = 15, mosaic = null, before = null, token = 0, started = false;
   // The frame's size in device pixels when it was last cut, and the wait for a new size to settle.
   let laidAt = "", resizing = 0;
   const pixelsOf = (r) => {
@@ -76,30 +72,11 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
     note.textContent = text;
     note.hidden = !text;
   };
-  const press = (list, on, attribute = "aria-checked") => { for (const b of list) b.setAttribute(attribute, String(b === on)); };
-  // The material and the stone size shape an image as it is cut; a project brings its own.
+  const press = (on) => { for (const b of picks) b.setAttribute("aria-pressed", String(b === on)); };
   const settle = () => mosaic?.setPointer({ active: false });
-  function controls() {
-    for (const b of [...materials, ...sizes]) b.disabled = Boolean(source.project);
-    save.disabled = !mosaic;
-    move.setAttribute("aria-pressed", String(moving));
-    film.hidden = !(source.film && mosaic);
-  }
-  function view() {
-    mosaic?.setView({ light: Number(light.value), zoom: Number(zoom.value) });
-  }
-  function transport() {
-    frameId = 0;
-    if (!mosaic || !source.film) return;
-    const state = mosaic.getState();
-    time.value = String(state.time);
-    shown.textContent = `${clock(state.time)} / ${clock(mosaic.info.duration)}`;
-    play.innerHTML = state.playing ? "&#8545;" : "&#9654;";
-    play.setAttribute("aria-label", state.playing ? "Pause the film" : "Play the film");
-    if (state.playing) frameId = requestAnimationFrame(transport);
-  }
+  const view = () => mosaic?.setView({ light: Number(light.value), zoom: Number(zoom.value), turn: Number(turn.value) });
 
-  // A canvas whose context the browser has taken back draws no more, so the frame is laid on a
+  // A canvas whose context the browser has taken back draws no more, so the picture is made on a
   // fresh one in its place: at once when something is chosen, and on its own if the context
   // is not restored soon.
   let unwatch = whenLost(canvas, () => lay());
@@ -112,47 +89,47 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
   }
 
   async function lay() {
+    if (!started) return;
     const mine = ++token;
-    cancelAnimationFrame(frameId);
     if (contextLost(canvas)) fresh();
-    say(source.project ? (source.film ? "Cutting the film into stone." : "Laying the studio's mosaic.") : typeof source.image === "string" ? "Cutting the painting into stone." : "Cutting your image into stone, in this browser.");
+    say(`Making it in ${NAMES[medium].toLowerCase()}`);
+    save.disabled = true;
     try {
-      const r = frame.getBoundingClientRect(), aspect = r.width / r.height, px = pixelsOf(r);
-      laidAt = px.join("x");
-      let project = source.project && new URL(source.project, document.baseURI).href;
-      if (!project) {
-        const image = await pixels(source.image, aspect, source.focus);
-        if (mine !== token) return;
-        project = {
-          version: 1, title: typeof source.image === "string" ? "A painting in stone" : source.image.name.replace(/\.[^.]+$/, ""), seed: 7, fps: [60, 1], frames: 120, band: px,
-          scenes: [{ id: "image", picture: { module: MODULE, export: "imagePicture", args: { image, options: { stoneSize: size, paletteSize: 14, material, maxDimension: READ } } }, start: 0, end: 2, in: { type: "settled" } }]
-        };
+      const r = frame.getBoundingClientRect(), px = pixelsOf(r), at = px.join("x");
+      const image = await pixels(source.image, r.width / r.height, source.focus);
+      if (mine !== token) return;
+      const picture = { module: MODULE, export: "imagePicture", args: { image, medium, options: { stoneSize: size, paletteSize: 14, material: medium === "stone" ? material : "glass", maxDimension: READ } } };
+      // A picture for a frame of another shape has nothing to flow from.
+      const from = before && mosaic && laidAt === at && !reduceMotion.matches ? before : null;
+      const scenes = [{ id: "image", picture, start: 0, end: LENGTH, in: { type: "settled" } }];
+      if (from) {
+        scenes[0].in = { type: "flow", launch: [SET_OFF, 1.2], land: [1, DOWN], columns: 160, rows: 160 };
+        scenes.unshift({ id: "before", picture: from, start: 0, end: DOWN + 0.1, in: { type: "settled" } });
       }
-      const next = await createMosaic(canvas, { project, width: px[0], height: px[1], samples: 1, interactive: true, worker: true, coat });
+      const project = { version: 1, title: source.name, seed: 7, fps: [60, 1], frames: LENGTH * 60, band: px, bloom: { power: 0.8, floor: 0.9 }, scenes };
+      const next = await createMosaic(canvas, { project, width: px[0], height: px[1], samples: 1, interactive: true, worker: true });
       if (mine !== token) return next.dispose();
       mosaic?.dispose();
       mosaic = next;
-      mosaic.seek(source.film ? 0 : source.project ? 2 : 1);
+      before = picture;
+      laidAt = at;
       view();
-      if (source.film) {
-        time.max = String(Math.max(0, mosaic.info.duration - 1 / mosaic.info.fps));
-        time.step = String(1 / mosaic.info.fps);
-      }
-      title.textContent = `${mosaic.info.title} · ${mosaic.info.stoneCount.toLocaleString("en")} stones`;
+      mosaic.seek(from ? 0 : LENGTH - 0.1);
+      if (from) mosaic.play();
+      title.textContent = `${mosaic.info.stoneCount.toLocaleString("en")} pieces`;
       say("");
-      controls();
-      transport();
-      onLaid(mosaic);
+      save.disabled = false;
     } catch (error) {
       if (mine !== token) return;
-      console.error("The image could not be laid:", error);
+      console.error("The image could not be made:", error);
+      save.disabled = !mosaic;
       say(error?.message?.length < 90 ? error.message : "This image could not be cut. Try a PNG, JPEG, or WebP.");
     }
   }
 
-  // The pointer lifts the stones under it, as on the wall, while the stones are let move.
+  // The pointer lifts the pieces under it.
   function lift(event) {
-    if (!mosaic || !moving || reduceMotion.matches) return;
+    if (!mosaic || reduceMotion.matches) return;
     const r = canvas.getBoundingClientRect();
     mosaic.setPointer({ x: (event.clientX - r.left) / r.width, y: (event.clientY - r.top) / r.height, active: true });
   }
@@ -167,40 +144,42 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
     if (event.target !== canvas) return;
     if (event.key === "Escape") return settle();
     const step = { ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, -0.06], ArrowDown: [0, 0.06] }[event.key];
-    if (!step || !mosaic || !moving || reduceMotion.matches) return;
+    if (!step || !mosaic || reduceMotion.matches) return;
     event.preventDefault();
     key = { x: Math.min(1, Math.max(0, key.x + step[0])), y: Math.min(1, Math.max(0, key.y + step[1])) };
     mosaic.setPointer({ ...key, active: true });
   });
   frame.addEventListener("focusout", (event) => { if (event.target === canvas) settle(); });
 
-  function choose(pick) {
-    source = sourceOf(pick);
-    press(picks, pick, "aria-pressed");
+  for (const pick of picks) {
+    pick.addEventListener("click", () => {
+      source = sourceOf(pick);
+      press(pick);
+      lay();
+    });
+  }
+  const kinds = $("#atelier-stones");
+  mediaSwitch($("#atelier-media"), (i) => {
+    if (MEDIA[i] === medium) return;
+    medium = MEDIA[i];
+    kinds.hidden = medium !== "stone";
     lay();
-  }
-  for (const pick of picks) pick.addEventListener("click", () => choose(pick));
-  for (const button of materials) {
-    button.addEventListener("click", () => {
-      if (button.dataset.material === material) return;
-      material = button.dataset.material;
-      press(materials, button);
-      lay();
-    });
-  }
-  for (const button of sizes) {
-    button.addEventListener("click", () => {
-      if (Number(button.dataset.size) === size) return;
-      size = Number(button.dataset.size);
-      press(sizes, button);
-      lay();
-    });
-  }
+  });
+  radios(stones, (i) => {
+    if (stones[i].dataset.material === material) return;
+    material = stones[i].dataset.material;
+    lay();
+  });
+  radios(sizes, (i) => {
+    if (Number(sizes[i].dataset.size) === size) return;
+    size = Number(sizes[i].dataset.size);
+    lay();
+  });
   const own = (picked) => {
     if (!picked) return;
     if (!picked.type.startsWith("image/")) return say("Choose a PNG, JPEG, WebP, AVIF, or GIF image.");
-    source = { image: picked };
-    press(picks, null, "aria-pressed");
+    source = { image: picked, name: picked.name.replace(/\.[^.]+$/, "") };
+    press(null);
     lay();
   };
   file.addEventListener("change", () => own(file.files[0]));
@@ -215,39 +194,17 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
     own(event.dataTransfer.files[0]);
   });
 
-  light.addEventListener("input", view);
-  zoom.addEventListener("input", view);
-  move.addEventListener("click", () => {
-    moving = !moving;
-    if (!moving) settle();
-    controls();
-  });
-  play.addEventListener("click", () => {
-    if (!mosaic) return;
-    const state = mosaic.getState();
-    if (state.playing) mosaic.pause();
-    else {
-      if (state.time >= mosaic.info.duration - 1 / mosaic.info.fps) mosaic.seek(0);
-      mosaic.play();
-    }
-    cancelAnimationFrame(frameId);
-    transport();
-  });
-  time.addEventListener("input", () => {
-    if (!mosaic) return;
-    mosaic.seek(Number(time.value));
-    transport();
-  });
+  for (const slide of [light, zoom, turn]) slide.addEventListener("input", view);
   save.addEventListener("click", async () => {
     if (!mosaic) return;
     save.disabled = true;
     mosaic.pause();
     settle();
-    transport();
+    mosaic.seek(LENGTH - 0.1);
     try {
       const url = URL.createObjectURL(await mosaic.exportPNG());
       const link = document.createElement("a");
-      link.download = `${mosaic.info.title.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-mosaic.png`;
+      link.download = `${mosaic.info.title.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-${medium}.png`;
       link.href = url;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -257,11 +214,7 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
       save.disabled = !mosaic;
     }
   });
-  reduceMotion.addEventListener("change", (event) => {
-    moving = !event.matches;
-    if (!moving) settle();
-    controls();
-  });
+  reduceMotion.addEventListener("change", settle);
 
   // Laid when it first comes within a screen of view.
   new IntersectionObserver((entries, observer) => {
@@ -285,23 +238,10 @@ export function createAtelier(figure, { reduceMotion, coat, onLaid = () => {} })
   addEventListener("pagehide", () => {
     clearTimeout(resizing);
     token++;
-    cancelAnimationFrame(frameId);
     mosaic?.dispose();
     mosaic = null;
   });
 
-  controls();
-  return {
-    get mosaic() { return mosaic; },
-    // Lays the studio's film, as a link elsewhere on the page asks.
-    film() {
-      const pick = picks.find((p) => "film" in p.dataset);
-      if (!started) {
-        started = true;
-        source = { project: pick.dataset.project, film: true };
-        press(picks, pick, "aria-pressed");
-        lay();
-      } else choose(pick);
-    }
-  };
+  addEventListener("pageshow", (event) => { if (event.persisted) lay(); });
+  save.disabled = true;
 }

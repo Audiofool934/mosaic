@@ -1,34 +1,23 @@
 #!/usr/bin/env node
-// Renders the pictures the project page shows beside its live wall, from the examples and
-// through the same engine: the name in stone over the night, wide and tall, which stands in
-// for the wall without WebGL2 and makes the share image; the method's first three bands, the
-// heron by the moon as a flat drawing, as courses, and as cut stones, and the same of the
-// vine scroll for a phone, in bands down it; the flat paintings the studio in the wall offers
-// to lay; and the short film. Run it after a visual change to the engine or the examples, with
-// the names of the parts to render, or none for all of them: stills, method, vine, paintings,
-// film.
+// Renders the pictures the project page shows until its live ones are cut, or in their place
+// where there is no WebGL2: the name in stone, wide and tall, which also makes the share image;
+// the heron from close by in each of the six media; and the theatre. Then the four stages of the
+// method, the flat paintings the studio offers, and the short film. Run it after a visual change
+// to the engine or the examples, with the names of the parts to render, or none for all of them:
+// posters, method, paintings, film.
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { launch } from './browser.mjs';
 import { capture } from './capture.mjs';
 import { inspectProject } from './cli.mjs';
+import { MEDIA } from '../home/names.js';
 import { ROOT, startServer } from './server.mjs';
 
 const OUT = path.join(ROOT, 'home/media');
-// The method's bands: where each ends across the nocturne's panel, in millimetres, so the
-// heron stays whole in the band of courses and the moon is split between the cut stones and
-// the wall's own; the fourth runs on to the panel's edge, 1600. home/wall.js lays the fourth
-// from the last edge, and index.html sizes the bands to the same shares.
-const EDGES = [430, 800, 1110];
-// Pixels to the millimetre in the bands.
-const BAND_SCALE = 2;
-// The vine's bands run down its panel, ending where examples/vine.js says, and are drawn
-// finer, since its panel is smaller and a phone shows it close, with courses bold enough to
-// stay clear once the band is shrunk to a phone's width.
-const VINE_SCALE = 3, VINE_LINE = 2.6;
+// Pixels to the millimetre in the method's plates.
+const PLATE_SCALE = 1.25;
 
 function ffmpeg(args) {
   const result = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -174,32 +163,44 @@ const drawPaintings = async ({ width }) => {
   };
 };
 
+// Frames of one of the page's own films, as the page draws them.
+const drawFrames = async ({ film, args, size: [width, height], times }) => {
+  const { createMosaic } = await import('/engine/runtime.js');
+  const pictures = await import('/home/pictures.js');
+  const { project } = pictures[film]({ ...args, band: [width, height] });
+  const canvas = document.createElement('canvas');
+  const mosaic = await createMosaic(canvas, { project, width, height, samples: 4, worker: true, coat: project.coat });
+  await mosaic.ready;
+  const images = {};
+  for (const [name, time] of Object.entries(times)) {
+    mosaic.seek(time);
+    images[name] = canvas.toDataURL('image/png');
+  }
+  mosaic.dispose();
+  return images;
+};
+
 const PARTS = {
-  async stills(work) {
-    const end = await still(work, 'examples/inscription.json', 2, 1920, 'hero-end');
-    webp(end, path.join(OUT, 'hero-end.webp'));
-    webp(await still(work, 'examples/inscription-tall.json', 2, 1080, 'hero-tall'), path.join(OUT, 'hero-tall.webp'));
-    // Link previews want a 1200 by 630 JPEG.
-    ffmpeg(['-i', end, '-vf', 'scale=1200:-2:flags=lanczos,crop=1200:630', '-frames:v', '1', '-q:v', '3', path.join(OUT, 'social.jpg')]);
+  async posters(work) {
+    const films = {
+      hero: { film: 'nameFilm', args: { w: 1600, h: 900 }, size: [1920, 1080], times: { hero: 1 } },
+      tall: { film: 'nameFilm', args: { w: 880, h: 1904 }, size: [900, 1948], times: { 'hero-tall': 1 } },
+      close: { film: 'closeFilm', args: { aspect: 16 / 9 }, size: [1600, 900], times: Object.fromEntries(MEDIA.map((name, i) => [`close-${name}`, i * 4 + 2])) },
+      theatre: { film: 'theatreFilm', args: { aspect: 16 / 9 }, size: [1600, 900], times: { theatre: 4.5 } }
+    };
+    for (const [name, film] of Object.entries(films)) {
+      const files = await inPage(work, drawFrames, film);
+      for (const [poster, file] of Object.entries(files)) webp(file, path.join(OUT, `${poster}.webp`));
+      // Link previews want a 1200 by 630 JPEG.
+      if (name === 'hero') ffmpeg(['-i', files.hero, '-vf', 'scale=1200:-2:flags=lanczos,crop=1200:630', '-frames:v', '1', '-q:v', '3', path.join(OUT, 'social.jpg')]);
+      console.log(`Rendered ${Object.keys(files).join(', ')}`);
+    }
   },
   async method(work) {
-    const plates = await inPage(work, drawPlates, { scale: BAND_SCALE, module: '/examples/nocturne.js' });
-    const edges = [0, ...EDGES].map((mm) => mm * BAND_SCALE);
-    ['draw', 'flow', 'cut'].forEach((name, i) => {
-      const source = plates[{ draw: 'drawing', flow: 'flow', cut: 'cut' }[name]];
-      webp(source, path.join(OUT, `method-${name}.webp`), { crop: `crop=${edges[i + 1] - edges[i]}:ih:${edges[i]}:0` });
-    });
-    console.log(`Drew the method's bands: ${edges.slice(1).map((e, i) => e - edges[i]).join(', ')} px wide`);
-  },
-  async vine(work) {
-    const { BANDS } = await import(pathToFileURL(path.join(ROOT, 'examples/vine.js')).href);
-    const plates = await inPage(work, drawPlates, { scale: VINE_SCALE, line: VINE_LINE, module: '/examples/vine.js' });
-    const rows = [0, ...BANDS].map((mm) => mm * VINE_SCALE);
-    ['draw', 'flow', 'cut'].forEach((name, i) => {
-      const source = plates[{ draw: 'drawing', flow: 'flow', cut: 'cut' }[name]];
-      webp(source, path.join(OUT, `vine-${name}.webp`), { crop: `crop=iw:${rows[i + 1] - rows[i]}:0:${rows[i]}` });
-    });
-    console.log(`Drew the vine's bands: ${rows.slice(1).map((e, i) => e - rows[i]).join(', ')} px high`);
+    const plates = await inPage(work, drawPlates, { scale: PLATE_SCALE, module: '/examples/nocturne.js' });
+    for (const [name, plate] of [['draw', 'drawing'], ['flow', 'flow'], ['cut', 'cut']]) webp(plates[plate], path.join(OUT, `method-${name}.webp`), { width: 1600 });
+    webp(await still(work, 'examples/nocturne.json', 2, 1600, 'method-light'), path.join(OUT, 'method-light.webp'));
+    console.log("Drew the method's four stages");
   },
   async paintings(work) {
     const files = await inPage(work, drawPaintings, { width: 1280 });

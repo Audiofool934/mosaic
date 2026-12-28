@@ -2,7 +2,7 @@
 // float texture; a key light with shadows, a fill, and up to four point lights;
 // a procedural lime bed with the sinopia drawn on it; four jittered subframes of
 // motion blur; thin-lens depth of field; AgX. Grown from piece/odyssey-lantern.
-import { BOARD_STRIDE, PLANES, glowsAt, loweredAt, posesAt } from "./boards.js";
+import { BOARD_STRIDE, FOCI, PLANES, frontAt, glowsAt, loweredAt, posesAt } from "./boards.js";
 import { BODY_GLSL } from "./media.js";
 import { meets, wallAt } from "./dome.js";
 import { clamp, halton, invert, lookAt, mat4Mul, monotone, ortho, perspective, v3norm, xform } from "./util.js";
@@ -1608,6 +1608,22 @@ function programsFor(gl) {
 // The programs only some films need are compiled the first time one is drawn.
 // The stone programs again, for a layer with any piece in another medium.
 const withMedia = (src) => src.replace("#version 300 es\n", "#version 300 es\n#define MEDIA\n");
+const FORMED = `in vec3 vF;
+// Boards that form in place do so along a wave: see frontAt in boards.js.
+uniform vec2 uFoci[${FOCI}];
+uniform vec4 uWave;
+uniform vec2 uSense;
+void formed() {
+  if (uSense.x == 0.0) return;
+  float d = 1e9;
+  for (int i = 0; i < ${FOCI}; i++) d = min(d, length((vF.xy - uFoci[i]) * vec2(1.0, 1.3)));
+  float u = pow(clamp(d / uWave.z, 0.0, 1.0), uWave.w);
+  // In chips about as large as the pieces.
+  vec2 c = floor(vF.xy * 90.0);
+  float jit = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  if ((uSense.y - (uWave.x + u * (uWave.y - uWave.x) + 0.12 * jit)) * uSense.x < 0.0) discard;
+}
+`;
 const BOARD_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aP;
@@ -1620,12 +1636,14 @@ uniform vec3 uHang;
 out vec3 vP;
 out vec3 vN;
 out vec3 vL;
+out vec3 vF;
 flat out int vMade;
 ${DOME_GLSL}
 void main() {
   vP = (uBoard * vec4(aP.xy + uHang.xy, aP.z, 1.0)).xyz - vec3(0.0, uHang.z, 0.0);
   vN = mat3(uBoard) * aN;
   vL = aP;
+  vF = vec3(aP.xy + uHang.xy, aP.z);
   vMade = int(aMade + 0.5);
   gl_Position = uVP * vec4(uFlat ? vP : roomAt(vP), 1.0);
 }
@@ -1640,6 +1658,7 @@ flat in int vMade;
 uniform vec4 uTone;
 out vec4 o;
 ${GLSL_COMMON}
+${FORMED}
 vec3 wood(vec2 mm, out float grain) {
   vec2 q = mm + 9.0 * noised(mm / 90.0).yz;
   float ring = noised(vec2(q.x / 7.0, q.y / 210.0)).x;
@@ -1648,6 +1667,7 @@ vec3 wood(vec2 mm, out float grain) {
   return mix(vec3(0.50, 0.315, 0.155), vec3(0.66, 0.47, 0.27), ring) * (0.86 + 0.24 * fine);
 }
 void main() {
+  formed();
   // Where a sliver's two sides meet, their normals can cancel.
   vec3 N = dot(vN, vN) > 1e-6 ? normalize(vN) : vec3(0.0, 0.0, 1.0), V = normalize(wallward(vP, uEye - roomAt(vP)));
   vec2 mm = vL.xy * 1000.0;
@@ -1682,9 +1702,10 @@ void main() {
 }
 `;
 const BOARD_SHADOW_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 out vec4 o;
-void main() { o = vec4(1.0); }
+${FORMED}
+void main() { formed(); o = vec4(1.0); }
 `;
 const EXTRAS = {
   boardProg: [BOARD_VS, BOARD_FS], boardShadowProg: [BOARD_VS, BOARD_SHADOW_FS],
@@ -2080,9 +2101,13 @@ export function createRenderer(gl, opts) {
     }
     function drawBoards(layer, vp, t, shadow) {
       if (!layer.gpu.boards.length) return;
-      const prog = extra(gl, shadow ? "boardShadowProg" : "boardProg"), poses = posesAt(layer, t), slid = shiftAt(layer, t);
+      const prog = extra(gl, shadow ? "boardShadowProg" : "boardProg"), poses = posesAt(layer, t), slid = shiftAt(layer, t), front = frontAt(layer, t);
       gl.useProgram(prog.p);
       gl.uniformMatrix4fv(prog.u.uVP, false, vp);
+      if (front) {
+        gl.uniform2fv(prog.u.uFoci, front.foci);
+        gl.uniform4fv(prog.u.uWave, front.wave);
+      }
       gl.uniform1i(prog.u.uFlat, shadow || !dome ? 1 : 0);
       if (!shadow) setLights(prog, lit);
       gl.disable(gl.CULL_FACE);
@@ -2090,6 +2115,7 @@ export function createRenderer(gl, opts) {
         if (shadow && !b.shade) continue;
         gl.uniformMatrix4fv(prog.u.uBoard, false, poses[b.plane]);
         gl.uniform3f(prog.u.uHang, layer.world[0] + slid[0], layer.world[1] + slid[1], b.stays ? 0 : loweredAt(layer, t));
+        gl.uniform2f(prog.u.uSense, front && !b.stays ? front.sense : 0, t);
         if (!shadow) gl.uniform4fv(prog.u.uTone, b.tone ? [...b.tone, 1] : [0, 0, 0, 0]);
         gl.bindVertexArray(b.vao);
         gl.drawArrays(gl.TRIANGLES, 0, b.count);

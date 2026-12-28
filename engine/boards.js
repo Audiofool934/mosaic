@@ -144,6 +144,21 @@ export function glowsAt(layer, t) {
 }
 export const placed = (m, [x, y, z]) => [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
 
+// The wave that boards forming in place are part way through at t, if any: for each focus it
+// runs from, [x, y]; then its times, its reach and curve; and 1 as they form, -1 as they go.
+// They form a moment before their pieces land, and go a moment after those have left.
+export const FOCI = 4;
+export function frontAt(layer, t) {
+  const s = layer.scenery, form = s?.form, unform = s?.unform;
+  const going = unform && t >= unform.times[0], w = going ? unform : form;
+  if (!w || (!going && t > form.times[1] + 0.5)) return null;
+  const shift = going ? 0.08 : -0.14;
+  return {
+    foci: Float32Array.from({ length: FOCI * 2 }, (_, i) => (w.foci[i >> 1] ?? w.foci[0])[i & 1]),
+    wave: [w.times[0] + shift, w.times[1] + shift, w.reach, w.curve], sense: going ? -1 : 1
+  };
+}
+
 // How far below its place a layer's scenery is, in metres: it comes up as the pieces that will
 // lie on it set out, and goes down once they have left for the next picture.
 export function loweredAt(layer, t) {

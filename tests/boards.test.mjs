@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD_STRIDE, boardMesh, loweredAt, placed, posesAt } from '../engine/boards.js';
+import { BOARD_STRIDE, boardMesh, frontAt, loweredAt, placed, posesAt } from '../engine/boards.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 
@@ -40,4 +40,15 @@ test('scenery comes up as its picture arrives and goes down as the next one does
   const layer = { scenery: { drop: 2, up: [1, 2], down: [5, 6] } };
   assert.deepEqual([0, 3, 7].map((t) => loweredAt(layer, t)), [2, 0, 2]);
   assert.equal(loweredAt({}, 3), 0);
+});
+
+test('boards that form in place stay at their height and follow the wave of their pieces', () => {
+  const wave = { foci: [[1, -1]], reach: 2, curve: 1 };
+  const layer = { scenery: { drop: 2, up: null, down: null, form: { ...wave, times: [1, 2] }, unform: { ...wave, times: [8, 9] } } };
+  assert.deepEqual([0, 1.5, 5, 9].map((t) => loweredAt(layer, t)), [0, 0, 0, 0]);
+  assert.deepEqual([0, 1.5, 5, 8.5, 10].map((t) => frontAt(layer, t)?.sense ?? 0), [1, 1, 0, -1, -1]);
+  // The wood is there before its pieces land, and until they have left.
+  assert.ok(frontAt(layer, 1.5).wave[0] < 1 && frontAt(layer, 8.5).wave[0] > 8);
+  assert.deepEqual([...frontAt(layer, 1).foci], [1, -1, 1, -1, 1, -1, 1, -1]);
+  assert.equal(frontAt({}, 1), null);
 });

@@ -769,8 +769,9 @@ export async function loadFilm(source, opts = {}) {
       continue;
     }
     const kind = (s.in && s.in.type) || "laid";
-    if (L.boards) L.scenery = { drop: (1.6 * L.H) / 1000, up: kind === "flow" ? [s.in.launch[0], s.in.land[0] + 0.2] : null, down: null };
-    if (kind === "flow" && prev?.scenery) prev.scenery.down = [...s.in.launch];
+    const inPlace = kind === "flow" && s.in.boards === "form";
+    if (L.boards) L.scenery = { drop: (1.6 * L.H) / 1000, up: kind === "flow" && !inPlace ? [s.in.launch[0], s.in.land[0] + 0.2] : null, down: null };
+    if (kind === "flow" && !inPlace && prev?.scenery) prev.scenery.down = [...s.in.launch];
     if (s.at) {
       // Pictures placed with at share one wall, whose top left corner is the world origin,
       // and keep their place when they flow in from the picture before them.
@@ -1020,6 +1021,12 @@ function flowInto(film, A, B, flow) {
   // The wave runs out from the nearest of its focus points, over `reach` millimetres.
   const foci = (Array.isArray(flow.focus?.[0]) ? flow.focus : [flow.focus || [B.cam.X(d1), B.cam.Y(d1)]]).map((f) => toWorld(B, ...f));
   const reach = flow.reach ? flow.reach / 1000 : 0.75 * (B.cam.W(d1) / 1000);
+  // Boards that form in place are made and unmade along the same wave as their pieces.
+  if (flow.boards === "form") {
+    const wave = { foci, reach, curve: flow.curve || 1 };
+    if (B.scenery) B.scenery.form = { ...wave, times: [d0, d1] };
+    if (A.scenery) A.scenery.unform = { ...wave, times: [l0, l1] };
+  }
   const order = (t) => {
     const p = toWorld(B, t.x, t.y);
     let d = Infinity;

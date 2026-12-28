@@ -50,6 +50,7 @@ A board given a pin at `at: [x, y]` turns there by `angle`, clockwise in degrees
 `glow` on a plane, or on the config for the wall, sets how bright its points of light are, as one number or keys, and `cue` lists the times at which the lights of a settled plane come on, from left to right.
 A plane that `stays` is not lowered between scenes, for a frame that two pictures share.
 In a flow, boards come up as their picture's pieces set out, and go down as they leave.
+With `boards: "form"` in the flow they are made where they stand instead, just ahead of the pieces landing on them, and the last picture's come apart as its pieces leave.
 A plane with `shade: false` throws no shadow on what lies behind it, as when the wall stands for a distant sky.
 `camera.orbit` takes the camera round the picture, in degrees, and `camera.focus` sets how far off the wall it is sharp, in millimetres; both take one number or keys.
 `camera.free` lets it look past the panel, at the wall round it.

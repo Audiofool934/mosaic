@@ -10,6 +10,13 @@ const MOST = 3.6e6, FEWEST = 5e5;
 // Frames slower than this many milliseconds are too slow.
 const LATE = 27, WATCH = 40;
 
+// Whether this browser can draw one at all, found out before anything is cut for it.
+const able = (() => {
+  const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2");
+  if (gl) releaseContext(canvas);
+  return Boolean(gl);
+})();
+
 // Pictures are cut one at a time, so the first is not held up by the rest.
 let turn = Promise.resolve();
 const queue = (job) => (turn = turn.then(job, job));
@@ -34,6 +41,7 @@ export function createLive(host, { film, onReady = () => {}, onFrame = () => {},
     return [Math.max(2, Math.round(r.width * k)), Math.max(2, Math.round(r.height * k))];
   }
   function build() {
+    if (!able) return onFail();
     const mine = ++token;
     queue(async () => {
       if (mine !== token || !near) return;

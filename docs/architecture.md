@@ -210,8 +210,10 @@ The project page scrolls down past live pictures drawn by this engine in the vis
 It draws only while it is in view, is cut again when its shape changes, and gives its graphics context back when it is far off, so the page never holds more contexts than it needs.
 A live picture that draws slowly is given fewer pixels, and one that is still slow stops moving by itself.
 Without WebGL2 the stills stay, and with reduced motion nothing moves by itself and each change is a cut.
-`home/pictures.js` holds the page's own films as functions of plain arguments.
-The first screen is `nameFilm`: the name over still water, held in each medium in turn and flowing to the next, until the visitor picks a medium, when the page moves the film's clock the shorter way round to it.
+`home/first.js` and `home/pictures.js` hold the page's own films as functions of plain arguments.
+The first screen is `firstFilm` in `home/first.js`: each letter of the name is a board standing off a wall of glass stones, covered in one of the six media, and the I is lamps that light what stands beside it.
+The phrase and the three links under it are inlaid in the wall's own stones, from outlines of Marcellus, and `layout` gives the page their places for the links over them.
+The film's clock is where the light stands: it opens on the lit I alone, the light comes up, and then it wanders over the letters or follows the pointer.
 The six media from close by are `closeFilm`: the page's scroll is its clock, lingering at each medium's stop and hurrying between them.
 The theatre is `theatreFilm`, the inlet of `examples/depth/shore.js`, which the pointer or a slider walks round with `setView({ turn })`.
 The studio, `home/atelier.js`, makes an image in any of the six media, and each change is a short film that flows from the picture before it.

@@ -164,9 +164,9 @@ const drawPaintings = async ({ width }) => {
 };
 
 // Frames of one of the page's own films, as the page draws them.
-const drawFrames = async ({ film, args, size: [width, height], times }) => {
+const drawFrames = async ({ module = 'pictures', film, args, size: [width, height], times }) => {
   const { createMosaic } = await import('/engine/runtime.js');
-  const pictures = await import('/home/pictures.js');
+  const pictures = await import(`/home/${module}.js`);
   const { project } = pictures[film]({ ...args, band: [width, height] });
   const canvas = document.createElement('canvas');
   const mosaic = await createMosaic(canvas, { project, width, height, samples: 4, worker: true, coat: project.coat });
@@ -183,8 +183,8 @@ const drawFrames = async ({ film, args, size: [width, height], times }) => {
 const PARTS = {
   async posters(work) {
     const films = {
-      hero: { film: 'nameFilm', args: { w: 1600, h: 900 }, size: [1920, 1080], times: { hero: 1 } },
-      tall: { film: 'nameFilm', args: { w: 880, h: 1904 }, size: [900, 1948], times: { 'hero-tall': 1 } },
+      hero: { module: 'first', film: 'firstFilm', args: { w: 1600, h: 900 }, size: [1920, 1080], times: { hero: 0.85, 'hero-lit': 5 } },
+      tall: { module: 'first', film: 'firstFilm', args: { w: 880, h: 1904 }, size: [900, 1948], times: { 'hero-tall': 0.85, 'hero-lit-tall': 5 } },
       close: { film: 'closeFilm', args: { aspect: 16 / 9 }, size: [1600, 900], times: Object.fromEntries(MEDIA.map((name, i) => [`close-${name}`, i * 4 + 2])) },
       theatre: { film: 'theatreFilm', args: { aspect: 16 / 9 }, size: [1600, 900], times: { theatre: 4.5 } }
     };
@@ -192,7 +192,7 @@ const PARTS = {
       const files = await inPage(work, drawFrames, film);
       for (const [poster, file] of Object.entries(files)) webp(file, path.join(OUT, `${poster}.webp`));
       // Link previews want a 1200 by 630 JPEG.
-      if (name === 'hero') ffmpeg(['-i', files.hero, '-vf', 'scale=1200:-2:flags=lanczos,crop=1200:630', '-frames:v', '1', '-q:v', '3', path.join(OUT, 'social.jpg')]);
+      if (name === 'hero') ffmpeg(['-i', files['hero-lit'], '-vf', 'scale=1200:-2:flags=lanczos,crop=1200:630', '-frames:v', '1', '-q:v', '3', path.join(OUT, 'social.jpg')]);
       console.log(`Rendered ${Object.keys(files).join(', ')}`);
     }
   },

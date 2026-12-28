@@ -2,90 +2,69 @@
 // method, and the gallery, and the bar over them.
 import { clamp } from "../engine/util.js";
 import { createAtelier } from "./atelier.js";
+import { CLOSE, OPEN, firstFilm, layout } from "./first.js";
 import { createGallery } from "./gallery.js";
 import { createLive, touch } from "./live.js";
-import { MEDIA, NAMES, mediaSwitch } from "./names.js";
-import { closeFilm, nameFilm, theatreFilm } from "./pictures.js";
+import { MEDIA, NAMES } from "./names.js";
+import { closeFilm, theatreFilm } from "./pictures.js";
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ------------------------------------------------------------------ the name
 {
-  const host = $("hero-live");
-  // Which medium the name is in or on its way to, the film's time, and the stretches of film
-  // still to play to get to the one picked. Until one is picked the film runs on by itself.
-  let at = 0, time = 0, legs = [], picked = reduceMotion.matches, back = false;
+  const hero = $("top"), host = $("hero-live"), links = [...document.querySelectorAll(".inlaid a")];
+  // Millimetres of wall a pixel shows; a phone sees a closer stretch.
+  const wall = ({ width, height }) => {
+    const w = clamp(width * 1.11, 880, 1600);
+    return { w, h: (w * height) / width };
+  };
+  // The links lie over their own words in the wall.
+  function lay() {
+    const r = host.getBoundingClientRect(), size = wall(r), k = r.width / size.w;
+    layout(size).links.forEach((at, i) => Object.assign(links[i].style, { left: `${at.x * k}px`, top: `${(at.y - at.cap) * k}px`, width: `${at.width * k}px`, height: `${at.cap * k}px` }));
+  }
+  lay();
+  new ResizeObserver(lay).observe(host);
+
+  // The film's clock is where the light stands. It comes up once, then wanders slowly over the
+  // letters by itself, and follows a pointer for as long as one is moving.
+  let time = 0, opened = false, sway = 0, held = -1e9, goal = null, turn = 0;
   const live = createLive(host, {
-    onFail: () => { document.querySelector(".made").hidden = true; },
-    // A phone sees a narrower, closer stretch of wall.
-    film: ({ width, height, band }) => {
-      const w = clamp(width * 1.11, 880, 1600);
-      return nameFilm({ w, h: (w * height) / width, band });
-    },
-    onReady: (mosaic, film) => {
-      legs = [];
-      time = film.holds[at][0] + 0.01;
+    film: ({ width, height, band }) => firstFilm({ ...wall({ width, height }), band }),
+    onFail: () => { hero.classList.add("still"); },
+    onReady: (mosaic) => {
+      if (opened || reduceMotion.matches) time = opened ? time : (OPEN + CLOSE) / 2 - 2;
       mosaic.setTime(time);
     },
-    onFrame: (dt, mosaic, film) => {
-      if (legs.length) {
-        const leg = legs[0], step = dt * leg.rate * Math.sign(leg.to - time || 1);
-        time = Math.abs(leg.to - time) <= Math.abs(step) ? leg.to : time + step;
-        if (time === leg.to) {
-          legs.shift();
-          if (legs.length) time = legs[0].from;
-          // The film ends on the first medium again.
-          else if (time >= film.loop) time = 0;
-        }
-      } else if (reduceMotion.matches || live.slow) return false;
-      else if (picked) {
-        // Its paint and lights go on moving, to and fro within the medium's own stretch.
-        const [from, to] = film.holds[at];
-        time += back ? -dt : dt;
-        if (time >= to || time <= from) {
-          time = clamp(time, from, to);
-          back = time === to;
-        }
-        if (MEDIA[at] === "stone" || MEDIA[at] === "sequin" || MEDIA[at] === "paper") return false;
+    onFrame: (dt, mosaic) => {
+      if (reduceMotion.matches) return false;
+      if (!opened) {
+        time = Math.min(OPEN, time + dt);
+        opened = time === OPEN;
       } else {
-        time += dt;
-        if (time >= film.loop) time -= film.loop;
-        const next = film.holds.findIndex(([, to]) => time < to + film.flow * 0.5);
-        if (next !== at) show(at = next < 0 ? 0 : next);
+        const pointed = performance.now() - held < 3000;
+        if (live.slow && !pointed) return false;
+        if (!pointed) {
+          sway += dt / 26;
+          goal = null;
+        }
+        const u = pointed ? goal : 0.5 - 0.5 * Math.cos(sway * 2 * Math.PI);
+        const to = OPEN + (CLOSE - OPEN) * u;
+        time += (to - time) * (1 - Math.exp(-dt / (pointed ? 0.35 : 1.4)));
+        if (pointed) sway = Math.acos(clamp(1 - 2 * u, -1, 1)) / (2 * Math.PI);
+        turn += ((pointed ? (goal - 0.5) * 9 : 0) - turn) * (1 - Math.exp(-dt / 0.5));
+        mosaic.setView({ turn });
       }
       mosaic.setTime(time);
     }
   });
-  const show = mediaSwitch($("hero-switch"), (to) => {
-    picked = true;
-    const film = live.film;
-    if (!film) { at = to; return; }
-    if (reduceMotion.matches || live.slow) {
-      at = to;
-      time = film.holds[at][0] + 0.01;
-      live.mosaic.setTime(time);
-      return;
-    }
-    // The shorter way round, medium by medium, faster the further it is.
-    const n = MEDIA.length, ahead = (to - at + n) % n, by = ahead <= n / 2 ? 1 : -1, count = by > 0 ? ahead : n - ahead;
-    const rate = 1 + 0.5 * Math.max(0, count - 1);
-    // Whatever is in flight lands first.
-    const next = legs.slice(0, 1);
-    // Picked while the film was on its way by itself, it finishes that flow.
-    if (!next.length && time > film.holds[at][1]) next.push({ from: time, to: film.holds[at + 1]?.[0] ?? film.loop, rate: 1.6 });
-    else if (!next.length && time < film.holds[at][0] && at) next.push({ from: time, to: film.holds[at][0], rate: 1.6 });
-    for (let i = 0, k = at; i < count; i++) {
-      const end = by > 0 ? k + 1 : k || n;
-      next.push(by > 0 ? { from: film.holds[k][1], to: film.holds[end]?.[0] ?? film.loop, rate } : { from: film.holds[end]?.[0] ?? film.loop, to: film.holds[end - 1][1], rate });
-      k = (k + by + n) % n;
-    }
-    if (next.length && !legs.length) time = next[0].from;
-    legs = next;
-    at = to;
+  hero.addEventListener("pointermove", (event) => {
+    held = performance.now();
+    goal = clamp(event.clientX / innerWidth, 0, 1);
     live.wake();
-  });
-  touch($("top"), live, { reduceMotion });
+  }, { passive: true });
+  touch(hero, live, { reduceMotion });
 }
 
 // ------------------------------------------------------------------ close by
@@ -243,7 +222,10 @@ createGallery($("gallery"), { reduceMotion });
   const bar = $("bar"), links = [...bar.querySelectorAll("nav a")], sections = links.map((link) => document.querySelector(link.hash));
   // What the bar stands on: a strip of whatever is behind it, but over the pictures only words.
   const grounds = [["on-wall", ".wall"], ["on-stage", ".theatre"], ["on-night", ".skill"]].map(([name, rooms]) => [name, [...document.querySelectorAll(rooms)]]);
+  const first = $("top");
   const update = () => {
+    // The first screen names its own links.
+    bar.classList.toggle("away", first.getBoundingClientRect().bottom > bar.offsetHeight);
     const under = bar.offsetHeight / 2;
     const on = (el) => { const r = el.getBoundingClientRect(); return r.top <= under && r.bottom > under; };
     for (const [name, rooms] of grounds) bar.classList.toggle(name, rooms.some(on));

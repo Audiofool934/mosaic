@@ -14,7 +14,7 @@
   <meta property="og:image" content="https://mosaic.audiofool.ai/home/media/social.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The word MOSAIC in white marble, with its AI in gold, over still water under a gold moon.">
+  <meta property="og:image:alt" content="The name MOSAIC on a wall of deep blue glass, each letter in another medium.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="site/mark.svg" type="image/svg+xml">
   <link rel="preload" href="home/fonts/marcellus.woff2" as="font" type="font/woff2" crossorigin>
@@ -36,19 +36,15 @@
   </header>
 
   <main id="main">
-    <!-- The name over still water, live: one drawing that changes from medium to medium, on its
-         own until the reader picks one. -->
+    <!-- The name, live: six letters in six media on a wall that carries the words and the links
+         in its own stones. The still shows until it is cut, and `lit` where it cannot be. -->
     <section class="hero" id="top" aria-labelledby="title">
       <div class="live" id="hero-live">
-        <picture><source media="(max-aspect-ratio: 4/5)" srcset="home/media/hero-tall.webp"><img src="home/media/hero.webp" alt="The word MOSAIC over still water under a gold moon, its AI in gold." width="1920" height="1080" fetchpriority="high"></picture>
+        <picture><source media="(max-aspect-ratio: 4/5)" srcset="home/media/hero-tall.webp"><img class="on" src="home/media/hero.webp" alt="The name MOSAIC on a wall of deep blue glass: the M in marble, the O in paint, the S in thread, the A in gold sequins, the I in lamps, and the C in torn paper." width="1920" height="1080" fetchpriority="high"></picture>
+        <picture class="lit"><source media="(max-aspect-ratio: 4/5)" srcset="home/media/hero-lit-tall.webp"><img src="home/media/hero-lit.webp" alt="" width="1920" height="1080" loading="lazy"></picture>
       </div>
-      <div class="hero-foot">
-        <h1 id="title"><span class="unseen">mosAIc, </span>Physical art in the digital&nbsp;world</h1>
-        <div class="made">
-          <p id="made-label">Now made of</p>
-          <div class="switch" id="hero-switch" role="radiogroup" aria-labelledby="made-label"></div>
-        </div>
-      </div>
+      <h1 id="title" class="unseen">mosAIc, physical art in the digital world</h1>
+      <nav class="inlaid" aria-label="Start here"><a href="#studio"><span class="unseen">Studio</span></a><a href="#gallery"><span class="unseen">Gallery</span></a><a href="#skill"><span class="unseen">Skill</span></a></nav>
     </section>
 
     <section class="wall opening" aria-label="What mosAIc is">

@@ -2,27 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateProject } from "../engine/project.js";
 import { MEDIA } from "../home/names.js";
-import { closeFilm, nameFilm, theatreFilm } from "../home/pictures.js";
+import { firstFilm, layout } from "../home/first.js";
+import { closeFilm, theatreFilm } from "../home/pictures.js";
 import { imagePicture } from "../home/image.js";
 
 test("the page's films are valid projects at a wide and a tall shape", () => {
   for (const [w, h] of [[1600, 900], [880, 1904]]) {
     const band = [w, h];
-    for (const { project } of [nameFilm({ w, h, band }), closeFilm({ aspect: w / h, band }), theatreFilm({ aspect: w / h, band })]) validateProject(project);
+    for (const { project } of [firstFilm({ w, h, band }), closeFilm({ aspect: w / h, band }), theatreFilm({ aspect: w / h, band })]) validateProject(project);
   }
 });
 
-test("the name is whole in each medium in turn, and ends as it began", () => {
-  const { holds, loop, flow, project } = nameFilm({ w: 1600, h: 900, band: [1600, 900] });
-  assert.equal(holds.length, MEDIA.length);
-  holds.forEach(([from, to], i) => {
-    assert.equal(project.scenes[i].picture.args.medium, MEDIA[i]);
-    // Its own flow is over, and the next has not begun.
-    if (i) assert.ok(project.scenes[i].in.land[1] <= from);
-    assert.ok(project.scenes[i + 1].in.launch[0] >= to);
-    assert.ok(Math.abs((holds[i + 1]?.[0] ?? loop) - to - flow) < 1e-9);
-  });
-  assert.equal(project.scenes.at(-1).picture.args.medium, MEDIA[0]);
+test("the first screen keeps its name, words, and links on the screen and apart", () => {
+  for (const [w, h] of [[1600, 1000], [1600, 760], [900, 1200], [880, 1904], [880, 1560]]) {
+    const { cap, rows, lines, links } = layout({ w, h });
+    let foot = 0;
+    for (const { y, height } of [...rows.map((r) => ({ y: r.y, height: cap })), ...lines.map((l) => ({ y: l.y, height: l.cap })), { y: links[0].y, height: links[0].cap }]) {
+      assert.ok(y - height > foot, `${w} by ${h}: a line at ${y} clears the one above it`);
+      foot = y;
+    }
+    assert.ok(foot < h);
+    links.forEach((link, i) => assert.ok(link.x >= (i ? links[i - 1].x + links[i - 1].width : 0) && link.x + link.width <= w));
+  }
 });
 
 test("the camera's views from close by stay on the drawing at any shape", () => {

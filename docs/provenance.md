@@ -67,4 +67,4 @@ Keep `LICENSE` and `THIRD_PARTY_NOTICES.md` with generated distributions that co
 An image or sound imported by a user retains its own rights and permissions.
 Examples distributed with this project must have a recorded source and permission compatible with their intended use.
 No trailer footage, external recordings, franchise-themed source artwork, or third-party font files are included by the engine extraction.
-The project page, which does not ship with the skill, carries Latin subsets of Marcellus and Alegreya Sans in `home/fonts/` under the SIL Open Font License, reproduced in `THIRD_PARTY_NOTICES.md`.
+The project page, which does not ship with the skill, carries Latin subsets of Marcellus and Alegreya Sans in `home/fonts/`, and outlines of a few Marcellus capitals in `home/first.js`, under the SIL Open Font License, reproduced in `THIRD_PARTY_NOTICES.md`.

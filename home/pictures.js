@@ -1,8 +1,6 @@
-// The page's own pictures, each a function of plain arguments, so workers can cut them: the
-// name over still water, the heron by the moon seen from close by, and the inlet's theatre. The
-// first two are films that take one drawing through all six media.
-import { scene } from "../examples/landscapes.js";
-import { nameAlone } from "../examples/inscription.js";
+// The page's other pictures, each a function of plain arguments, so workers can cut them: the
+// heron by the moon seen from close by, one drawing taken through all six media, and the
+// inlet's theatre. The first screen's is in first.js.
 import * as nocturne from "../examples/nocturne.js";
 import * as shore from "../examples/depth/shore.js";
 import { MEDIA } from "./names.js";
@@ -13,43 +11,6 @@ const MODULE = import.meta.url;
 const lightIn = (medium) => (medium === "light" ? { exposure: 0.1, grout: "#010203" } : { exposure: 1.25 });
 // How fast the pieces of each region travel along their courses, in millimetres a second.
 const DRIFT = { sky: 14, water: 18, current: 30, foam: 34, halo: 8, reflection: 12 };
-
-// ------------------------------------------------------------------ the name
-
-// The name over the night, `w` by `h` millimetres: its letters and the scene are one drawing in
-// one medium, so all of it changes together.
-export function namePicture({ w, h, medium }) {
-  const night = scene({ name: "night", w, h, hole: false }), name = nameAlone({ w, h });
-  return {
-    config: { ...night.config, medium, light: { ...night.config.light, ...lightIn(medium) } },
-    regions: () => [...night.regions().map((r) => ({ ...r, drift: DRIFT[r.name] })), ...name.regions()],
-    draw(g, mode, D) {
-      night.draw(g, mode, D);
-      // The name clears its whole panel before it draws; here it is drawn over the scene.
-      name.draw(g, mode, { ...D, line: D.line, fill: (path, region, colour) => { if (region !== "none") D.fill(path, region, colour); } });
-    }
-  };
-}
-
-// The name's film: each medium in turn, held for HOLD seconds while its paint and lights move,
-// and then FLOW seconds on its way to the next, the last into the first again. `holds` are the
-// times each medium is whole, from and to.
-const HOLD = 6, FLOW = 1.7;
-export function nameFilm({ w, h, band }) {
-  const step = HOLD + FLOW, names = [...MEDIA, MEDIA[0]];
-  const end = MEDIA.length * step + 0.5;
-  return {
-    holds: MEDIA.map((_, i) => [i * step, i * step + HOLD]), loop: MEDIA.length * step, flow: FLOW,
-    project: {
-      version: 1, title: "mosAIc", seed: 42, fps: [60, 1], frames: Math.ceil(end * 60), band, look: [[0, 1], [end, 1]], bloom: { power: 0.8, floor: 0.9 },
-      scenes: names.map((medium, i) => ({
-        id: `${medium}-${i}`, picture: { module: MODULE, export: "namePicture", args: { w, h, medium } },
-        start: i ? i * step - FLOW : 0, end: i < names.length - 1 ? (i + 1) * step : end,
-        in: i ? { type: "flow", launch: [i * step - FLOW, i * step - 0.7], land: [i * step - 1, i * step - 0.05], focus: [w / 2, h * 0.47], columns: 240, rows: 240 } : { type: "settled" }
-      }))
-    }
-  };
-}
 
 // ------------------------------------------------------------------ seen from close by
 

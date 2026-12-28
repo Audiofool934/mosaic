@@ -152,9 +152,11 @@ main { position: relative; }
 .sound[aria-pressed="true"] .mute { display: none; }
 
 /* The first screen is the name set in stone, a whole screen high, with only the bar over it
-   and no words of the page's own type. */
+   and, on a slab under the name, what the page is about. */
 .hero { position: relative; scroll-snap-align: start; scroll-snap-stop: always; }
 .hero-art { height: var(--hero); }
+.motto { position: absolute; left: 50%; bottom: 15%; width: max-content; padding: 17px 24px; border-radius: 12px; transform: translateX(-50%); }
+.motto .type { --cell: 3.4px; }
 /* What only a phone shows: the note on the first screen, the method's upright bands, and the
    tags naming the stages and the materials. */
 .hint, .upright, .tag { display: none; }
@@ -233,6 +235,43 @@ h2, h3 { margin: 0; font-weight: 400; }
 .predella h3 { display: flex; gap: 15px; align-items: center; margin-bottom: 8px; }
 .predella .type { --cell: 3px; }
 .predella p { font: 400 13.5px / 1.45 var(--sans); color: var(--marble-muted); }
+
+/* Media: one picture in six media, stacked, each cut to a band of its own; the one chosen opens
+   from its band across the whole picture, over the rest, and closes back to it. */
+.media { --under: 250px; --bands: min(var(--content) - 2 * var(--gold), (var(--room-h) - var(--under)) * 16 / 9); justify-items: center; }
+.sextych { position: relative; width: var(--bands); aspect-ratio: 16 / 9; background: #0e1d24; overflow: clip; cursor: pointer; }
+.layer {
+  position: absolute; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; object-fit: cover;
+  clip-path: inset(0 calc((5 - var(--i)) * 100% / 6) 0 calc(var(--i) * 100% / 6)); transition: clip-path 0.7s cubic-bezier(0.6, 0, 0.2, 1), z-index 0s 0.7s;
+}
+.layer.whole { z-index: 1; clip-path: inset(0); transition: clip-path 0.7s cubic-bezier(0.6, 0, 0.2, 1), z-index 0s; }
+@media (prefers-reduced-motion: reduce) { .layer, .layer.whole { transition: none; } }
+.mediums { grid-template-columns: repeat(6, minmax(0, 1fr)); width: calc(var(--bands) + 2 * var(--gold)); padding-inline: var(--gold); }
+.mediums li { padding-inline: 8px; text-align: center; }
+.mediums .stone-button { margin-bottom: 9px; }
+.mediums p { font-size: 12.5px; }
+.media .wall-note { min-height: 1.5em; }
+/* Where the picture is small its names stand alone, since their words would crowd it. */
+@media (max-height: 820px), (max-width: 1080px) {
+  .media { --under: 160px; }
+  .mediums p { display: none; }
+  .mediums .stone-button { margin: 0; padding-inline: 7px; }
+  .mediums .type { --cell: 2.3px; }
+}
+
+/* The stage: a film as large as its room allows, over its plaque. */
+.stage { --film: min(var(--content) - 2 * var(--gold), (var(--room-h) - 130px) * 16 / 9); justify-items: center; }
+.theatre { position: relative; width: var(--film); aspect-ratio: 16 / 9; background: #0e1d24; }
+.theatre video { display: block; width: 100%; height: 100%; }
+.stage .plaque { width: calc(var(--film) + 2 * var(--gold)); margin-inline: 0; padding: 14px 18px; }
+.stage .plaque .type { --cell: 3px; }
+.stage .plaque p { font-size: 13.5px; }
+.curtain {
+  position: absolute; inset: 0; margin: auto; width: 84px; height: 84px; padding: 0; border: 2px solid var(--gilt); border-radius: 50%;
+  background: rgb(6 9 12 / 0.72); color: var(--gilt); box-shadow: var(--chosen);
+}
+.curtain:hover { background: rgb(6 9 12 / 0.9); }
+.curtain svg { width: 46px; height: 46px; fill: currentColor; }
 
 /* Materials: two rows of four samples set in the wall, each the same motif in one material,
    with a slab under each row naming them, each name under its sample. */
@@ -439,15 +478,32 @@ html.wide .gallery { padding-inline: max(var(--gutter), (100vw - var(--gw)) / 2)
      wide as it, each a stage of it, named on a small tag in its top left corner. The bands are
      equal shares of the panel and keep their shape, so none is cropped. */
   .method .polyptych, .method .predella { display: none; }
-  /* The first room under the name starts clear of the name's water, which runs on past the
-     first screen to a wavy shore up to 100 mm of wall below it (home/wall.js), where the wall
-     sets none of the page's own blocks: 100 mm is 100 / 880 of the page's width on a phone, and
-     a frame's gold reaches 9 pixels past its picture. */
-  .method { padding-top: calc(11.4vw + 20px); }
   .upright { --mullion: 6px; display: grid; row-gap: var(--mullion); margin: 0; }
   .upright .stage { position: relative; aspect-ratio: 450 / 240; }
   .upright .tag { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 5px 8px; border-radius: 6px; }
   .upright .tag .type { --cell: 2px; }
+
+  /* The media on a phone: the picture as tall as it is wide, cropped round the heron and the
+     moon, its six bands lying across it, and their names three to a row under it. */
+  .media { --bands: calc(var(--content) - 2 * var(--gold)); }
+  /* The first room under the name starts clear of the name's water, which runs on past the
+     first screen to a wavy shore up to 100 mm of wall below it (home/wall.js), where the wall
+     sets none of the page's own blocks: 100 mm is 100 / 880 of the page's width on a phone, and
+     a frame's gold reaches 9 pixels past its picture. */
+  .media { padding-top: calc(11.4vw + 20px); }
+  .sextych { aspect-ratio: 1; }
+  .layer { object-position: 48% 50%; clip-path: inset(calc(var(--i) * 100% / 6) 0 calc((5 - var(--i)) * 100% / 6) 0); }
+  .mediums { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; padding-block: 12px; }
+  .mediums li { padding-inline: 4px; }
+  .mediums li p { display: none; }
+  .mediums .stone-button { width: 100%; margin: 0; }
+  .mediums .stone-button { padding-inline: 6px; }
+  .mediums .type { --cell: 2px; }
+  .media > .page, .stage > .page { justify-items: center; }
+  .stage { --film: calc(var(--content) - 2 * var(--gold)); }
+  .curtain { width: 60px; height: 60px; }
+  .motto { bottom: calc(var(--bar-foot) + var(--bar-h, 62px) + 68px); padding: 13px 16px; }
+  .motto .type { --cell: 2.4px; }
 
   /* The materials: all eight samples two to a row, each named on a small tag under it. */
   .materials { --sample: calc((var(--content) - 20px) / 2); }

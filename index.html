@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
   <meta name="theme-color" content="#12303f">
-  <meta name="description" content="mosAIc lets your coding agent make real mosaic: pictures, films, and whole pages cut from thousands of stones of glass, marble, and gold. Give your agent the skill, or try the studio in your browser.">
-  <title>mosAIc, an old craft in a new hand</title>
+  <meta name="description" content="mosAIc makes physical art in the digital world: pictures, films, and whole pages built from thousands of separate pieces that catch the light. Give your coding agent the skill, or try the studio in your browser.">
+  <title>mosAIc, physical art in the digital world</title>
   <link rel="canonical" href="https://mosaic.audiofool.ai/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mosaic.audiofool.ai/">
-  <meta property="og:title" content="mosAIc, an old craft in a new hand">
-  <meta property="og:description" content="Your coding agent lays real mosaic: pictures, films, and whole pages, stone by stone.">
+  <meta property="og:title" content="mosAIc, physical art in the digital world">
+  <meta property="og:description" content="Pictures, films, and whole pages, built by your coding agent from thousands of separate pieces that catch the light.">
   <meta property="og:image" content="https://mosaic.audiofool.ai/home/media/social.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -25,14 +25,16 @@
   <div class="wall" id="wall" data-state="poster" aria-hidden="true"><canvas id="wall-canvas"></canvas></div>
   <!-- The bar names the sections in stone. Each name has a link over it, with its own words. -->
   <nav class="bar" id="bar" aria-label="Sections" data-state="poster">
-    <a href="#top"><span class="unseen">Home</span></a><a href="#method"><span class="unseen">Method</span></a><a href="#materials"><span class="unseen">Materials</span></a><a href="#gallery"><span class="unseen">Gallery</span></a><a href="#studio"><span class="unseen">Studio</span></a>
+    <a href="#top"><span class="unseen">Home</span></a><a href="#media"><span class="unseen">Media</span></a><a href="#method"><span class="unseen">Method</span></a><a href="#materials"><span class="unseen">Materials</span></a><a href="#gallery"><span class="unseen">Gallery</span></a><a href="#studio"><span class="unseen">Studio</span></a>
   </nav>
 
 
   <main>
     <section class="hero" id="top" aria-labelledby="title">
-      <h1 id="title" class="unseen">mosAIc, an old craft in a new hand</h1>
+      <h1 id="title" class="unseen">mosAIc, physical art in the digital world</h1>
       <div class="hero-art" id="hero" role="img" aria-label="The name MOSAIC set in white marble, with its AI inlaid in gold, laid live across the top of this page in a mosaic of still water under the moon." data-wide-label="The name MOSAIC set in white marble, with its AI inlaid in gold, laid live at the start of a mosaic wall that runs the length of this page, where moonlit water, dunes at dusk, sweeping currents, and peaks at first light flow into one another in turn."></div>
+      <!-- What the page is about, under the name; the page's title already says it to a screen reader. -->
+      <div class="slab motto" data-slab aria-hidden="true"><p class="type" data-type="PHYSICAL ART|IN THE DIGITAL WORLD" data-align="centre">Physical art in the digital world</p></div>
       <p class="hint">Better viewed on a desktop</p>
     </section>
 
@@ -41,7 +43,8 @@
          its recesses data-well, and its gold rules data-rule. -->
     <section class="room intro" aria-label="What mosAIc is">
       <div class="slab lede" data-slab>
-        <p>mosAIc is an open mosaic engine and the agent skill that lays it. Your coding agent draws a picture, a film, or a whole page. The engine lays it as mosaicists have for two thousand years: thousands of stones of glass, marble, and gold, in courses along every edge, set in mortar and tilted to catch the light. This page is one of its walls, cut in your browser around the words you are reading.</p>
+        <p>mosAIc makes physical art for the screen. Each picture is built from thousands of separate pieces. Every piece has its own shape, thickness, and tilt, and the light falls on it, as it would on a wall in a room.</p>
+        <p>It began with mosaic: glass, marble, and gold, laid in courses along every edge as mosaicists have for two thousand years. Now the engine is learning paint, thread, sequins, paper, and light. Your coding agent draws the picture, and the engine makes it. This page is one of its walls, cut in your browser around the words you are reading.</p>
         <p class="actions">
           <a class="stone-button" href="#skill" data-well><span class="type" data-type="GIVE YOUR AGENT THE SKILL" data-type-narrow="GIVE YOUR AGENT|THE SKILL" data-tone="gold">Give your agent the skill</span></a>
           <a class="stone-button" href="#studio" data-well><span class="type" data-type="TRY THE STUDIO">Try the studio</span></a>
@@ -51,8 +54,48 @@
       <p class="wall-note"><span class="work-title">The name in stone.</span> <span id="wall-note" role="status">Cutting the stones in your browser.</span></p>
     </section>
 
+    <!-- One picture in six media, a band of each side by side in one gold frame. Pressing a
+         band, or its name under it, opens that medium across the whole picture (home/media.js). -->
+    <section class="room media" id="media" aria-labelledby="media-title">
+      <h2 id="media-title" class="unseen">One picture in six media</h2>
+      <div class="page">
+        <div class="sextych" id="sextych" data-wall="emblem">
+          <img class="layer" id="heron-stone" style="--i: 0" src="home/works/heron-stone.webp" loading="lazy" width="1600" height="900" decoding="async" alt="A white heron on a rock by moonlit water, in stones set in mortar.">
+          <img class="layer" id="heron-paint" style="--i: 1" src="home/works/heron-paint.webp" loading="lazy" width="1600" height="900" decoding="async" alt="The same heron in strokes of paint.">
+          <img class="layer" id="heron-light" style="--i: 2" src="home/works/heron-light.webp" loading="lazy" width="1600" height="900" decoding="async" alt="The same heron in points of light on black.">
+          <img class="layer" id="heron-thread" style="--i: 3" src="home/works/heron-thread.webp" loading="lazy" width="1600" height="900" decoding="async" alt="The same heron in stitched thread.">
+          <img class="layer" id="heron-sequin" style="--i: 4" src="home/works/heron-sequin.webp" loading="lazy" width="1600" height="900" decoding="async" alt="The same heron in sequins.">
+          <img class="layer" id="heron-paper" style="--i: 5" src="home/works/heron-paper.webp" loading="lazy" width="1600" height="900" decoding="async" alt="The same heron in scraps of torn paper.">
+        </div>
+        <ul class="slab predella mediums" data-slab>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-stone" data-well><span class="type" data-type="STONE">Stone</span></button><p>Cut, bevelled, and set tilted in mortar.</p></li>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-paint" data-well><span class="type" data-type="PAINT">Paint</span></button><p>Strokes laid along every edge, thick enough to shine.</p></li>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-light" data-well><span class="type" data-type="LIGHT">Light</span></button><p>Small lamps in the dark, and nothing else.</p></li>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-thread" data-well><span class="type" data-type="THREAD">Thread</span></button><p>Stitches that follow the shape they fill.</p></li>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-sequin" data-well><span class="type" data-type="SEQUIN">Sequins</span></button><p>Discs sewn in rows, each with its own glint.</p></li>
+          <li><button class="stone-button" type="button" aria-pressed="false" aria-controls="heron-paper" data-well><span class="type" data-type="PAPER">Paper</span></button><p>Torn scraps with pale edges, pasted down.</p></li>
+        </ul>
+        <p class="wall-note"><span class="work-title">One drawing, six media.</span> Press one to see the whole picture in it. All but stone are <a href="https://github.com/Audiofool934/mosaic/pull/6">a prototype</a>, not yet in the skill.</p>
+      </div>
+    </section>
+
+    <!-- The stage: a film with sound, played only when asked. -->
+    <section class="room stage" id="stage" aria-labelledby="stage-title">
+      <h2 id="stage-title" class="unseen">Off the wall</h2>
+      <div class="page">
+        <div class="theatre" data-wall="emblem">
+          <video id="waltz" src="home/works/herons-waltz.mp4" poster="home/works/herons-waltz.webp" width="1280" height="720" playsinline preload="none" aria-label="Heron's waltz: in a small wooden theatre, a jointed heron of painted boards wakes, watches the moon rise, and dances in the waves; the whole stage turns to points of light and back to wood, and the heron bows."></video>
+          <button class="curtain" id="waltz-play" type="button" aria-label="Play Heron's waltz, with sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.2v11.6L18 12z"/></svg></button>
+        </div>
+        <div class="slab plaque" data-slab>
+          <h3 class="type" data-type="HERON'S WALTZ">Heron's waltz</h3>
+          <p>Film with sound, 1 min. A heron made of nine painted boards, pinned at the joints, dances in a small wooden theatre. The music is original, and the heron takes its cues from the same score. Made with the prototype.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="room method" id="method" aria-labelledby="method-title">
-      <h2 id="method-title" class="unseen">How a drawing becomes a wall</h2>
+      <h2 id="method-title" class="unseen">How a drawing becomes a wall of stone</h2>
       <div class="page">
         <!-- One picture in four bands, each a stage of it. The last is a hole in the page where
              the wall itself lays the rest of the picture in finished stones. -->
@@ -82,7 +125,7 @@
     </section>
 
     <section class="room materials" id="materials" aria-labelledby="materials-title">
-      <h2 id="materials-title" class="unseen">Eight materials</h2>
+      <h2 id="materials-title" class="unseen">Eight materials for stones</h2>
       <div class="page">
         <div class="board">
           <ul class="samples">

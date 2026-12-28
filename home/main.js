@@ -5,6 +5,7 @@ import { createAtelier } from "./atelier.js";
 import { createGallery } from "./gallery.js";
 import { ITEMS } from "./bar.js";
 import { whenLost } from "./context.js";
+import { createMedia, createStage } from "./media.js";
 import { createBar } from "./nav.js";
 import { watchRooms } from "./rooms.js";
 import { createSlabs, sizeType } from "./slabs.js";
@@ -642,6 +643,8 @@ window.addEventListener("pageshow", (event) => {
 });
 
 createGallery($("gallery"), { reduceMotion });
+createMedia($("media"));
+createStage($("stage"));
 
 // The ways to run it, as tabs over one block of code, which the arrows move between.
 const ways = [...document.querySelectorAll('.ways [role="tab"]')];

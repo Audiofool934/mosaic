@@ -11,6 +11,7 @@ import { ROWS, typeCells, typeShape, typeWidth } from "../examples/type.js";
 // The sections, by the id of the element each one starts at.
 export const ITEMS = [
   { text: "HOME", name: "Home", id: "top" },
+  { text: "MEDIA", name: "Media", id: "media" },
   { text: "METHOD", name: "Method", id: "method" },
   { text: "MATERIALS", name: "Materials", id: "materials" },
   { text: "GALLERY", name: "Gallery", id: "gallery" },

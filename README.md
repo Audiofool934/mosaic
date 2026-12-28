@@ -2,7 +2,8 @@
 
 ![Moon over still water, an original mosaic made with the shared engine](site/preview.jpg)
 
-An old craft in a new hand: make physical mosaic art together with your agent.
+Physical art in the digital world: pictures and films built from thousands of separate pieces that catch the light, made together with your agent.
+It begins with mosaic, an old craft in a new hand.
 Thousands of individually cut stones follow the contours of a picture, catch the light, cast shadows, and move beneath your pointer.
 Glass, marble, gold, and mortar share one WebGL2 engine across the browser studio, still images, and animated films.
 
